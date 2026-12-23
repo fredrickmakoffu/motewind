@@ -1,0 +1,435 @@
+#version 300 es
+// Each grain is a pure function of (vertex id, loop phase). Everything interactive arrives
+// as uniforms computed in Scene.java, so there is still no per-particle state.
+precision highp float;
+precision highp int;
+
+uniform float uPhase;       // 0..1 over one loop
+uniform vec2  uRes;         // surface size in pixels
+uniform vec2  uRef;         // composition space: 1080x2400 portrait, 2400x1080 landscape
+uniform float uCount;
+uniform float uGlow;
+uniform float uGrain;       // grain size multiplier
+uniform vec3  uPal[6];
+uniform vec2  uP[28];       // ribbon control points
+uniform float uW[7];
+uniform float uSide[7];     // which side of each ribbon carries the lit crest (-1..1)
+uniform vec2  uCharge;      // battery level 0..1, strength of the charge colouring 0..1
+
+// Flow engine: each grain's offset from its place (xy) and velocity (zw), fed back every frame.
+layout(location = 0) in vec4 aState;
+out vec4 vState;
+uniform int   uSim;
+uniform float uDt;
+uniform float uSettle;      // 0..1 at the end of an interaction
+uniform vec4  uFinger;      // x, y, parting force, gathering force
+uniform highp sampler2D uFlow;
+
+uniform vec4  uTilt;        // fast slosh xy, slow slosh xy
+uniform float uScatter;     // 1 = dissolved into the dark, 0 = fully formed (wake, unlock, shape change)
+uniform float uBreath;      // 1 = gathered in (inhale)
+
+uniform int   uStyle;       // 0 dust ribbons, 1 ink in water
+
+out vec4 vColor;
+out float vSoft;
+
+const vec2 DROP[7] = vec2[7](vec2(0.28,0.64), vec2(0.74,0.42), vec2(0.56,0.80), vec2(0.22,0.38),
+                             vec2(0.78,0.70), vec2(0.44,0.52), vec2(0.64,0.26));
+
+// Curl of a few sine waves at unrelated angles: divergence free, with no visible grid.
+vec2 curl(vec2 p, float t){
+  vec2 v = vec2(0.0);
+  float a = t*0.3, f = 1.0;
+  for (int i = 0; i < 4; i++) {
+    vec2 k = vec2(cos(a), sin(a))*f;
+    v += vec2(k.y, -k.x)/f * cos(dot(p, k) + a*5.0 + t);
+    a += 2.39996; f *= 1.27;
+  }
+  return v*0.6;
+}
+
+const float TAU = 6.2831853;
+const float MOTE = 0.06;      // share of grains that live across the whole screen, edges and corners first
+const int NR = 7;
+const float SHARE[7] = float[7](0.13, 0.14, 0.17, 0.20, 0.17, 0.14, 0.05);
+const float LUM[7]   = float[7](0.46, 0.70, 0.84, 1.00, 0.97, 0.92, 0.66);
+const int COLA[7] = int[7](4, 5, 4, 3, 2, 4, 4);
+const int COLB[7] = int[7](4, 5, 3, 2, 1, 0, 5);
+
+uint pcg(uint v){ uint s=v*747796405u+2891336453u; uint w=((s>>((s>>28u)+4u))^s)*277803737u; return (w>>22u)^w; }
+float rnd(uint a, uint salt){ return float(pcg(a ^ pcg(salt))>>8u)/16777216.0; }
+float hash2(ivec2 i){ return rnd(uint(i.x+4096)*8191u+uint(i.y+4096), 77u); }
+float vnoise(vec2 p){
+  ivec2 i=ivec2(floor(p)); vec2 f=fract(p); f=f*f*(3.0-2.0*f);
+  return mix(mix(hash2(i),hash2(i+ivec2(1,0)),f.x), mix(hash2(i+ivec2(0,1)),hash2(i+ivec2(1,1)),f.x), f.y);
+}
+
+// ---- Mural style: bold volutes that curl into spirals, glossy orbs, orbit lines, speckle ----
+uniform vec4  BA[9], BC[9], BP[9];   // bodies: a,b / c,d control points, then dir, radius, turns, width
+uniform float BCOL[9], BSH[9];      // colour code (slot, second slot, pattern cells, mode) and share of grains
+uniform vec4  ORB[8];               // x, y, radius, colour slot
+uniform float ORS[8];               // cumulative share of the orb grains
+uniform vec4  ARC1[5], ARC2[5];     // orbit lines: centre and radii; rotation, span, start
+
+vec2 bodyAt(int k, float s){
+  vec4 A = BA[k], C = BC[k], P = BP[k];
+  vec2 a = A.xy*uRef, b = A.zw*uRef, c = C.xy*uRef, d = C.zw*uRef;
+  float sw = TAU*(uPhase + float(k)*0.17);
+  vec2 sway = vec2(sin(sw), cos(sw + 1.3))*18.0;
+  b += sway; c -= sway;
+  const float SPLIT = 0.62;
+  float split = P.z > 0.01 ? SPLIT : 1.0;        // no spiral when turns is zero or less
+  if (s <= split) {
+    float x = s/split, m = 1.0 - x;
+    return m*m*m*a + 3.0*m*m*x*b + 3.0*m*x*x*c + x*x*x*d;
+  }
+  vec2 tg = normalize(d - c);
+  vec2 nr = vec2(-tg.y, tg.x);
+  float r0 = P.y*min(uRef.x, uRef.y)/1080.0;
+  vec2 ctr = d + P.x*r0*nr;
+  float ph = (s - SPLIT)/(1.0 - SPLIT);
+  float th = atan(d.y - ctr.y, d.x - ctr.x) + P.x*ph*P.z*TAU*(1.0 + 0.10*sin(TAU*uPhase + float(k)));
+  return ctr + r0*(1.0 - 0.88*ph)*vec2(cos(th), sin(th));
+}
+
+void main(){
+  uint id = uint(gl_VertexID);
+  float q = (float(gl_VertexID)+0.5)/uCount;
+  bool mote = uStyle == 0 && q > 1.0 - MOTE;
+  float qq = uStyle == 0 ? min(q/(1.0 - MOTE), 1.0) : q;
+  int r = 0; float acc = SHARE[0];
+  while (r < NR-1 && qq > acc) { r++; acc += SHARE[r]; }
+  float fr = float(r);
+
+  float h1=rnd(id,1u), h2=rnd(id,2u), h3=rnd(id,3u), h4=rnd(id,4u),
+        h5=rnd(id,5u), h6=rnd(id,6u), h7=rnd(id,7u), h8=rnd(id,8u);
+  bool spray  = h4 < 0.10;
+  bool strand = h4 > 0.46;                 // fine filaments that give the silk
+  bool glint  = h4 > 0.997 && !mote && uStyle < 2;
+
+  float life = fract(uPhase + h2);
+  float fade = smoothstep(0.0,0.18,life)*(1.0-smoothstep(0.82,1.0,life));
+  float s0 = h1*1.12 - 0.06;
+  float s = s0 + (life-0.5)*(0.07+0.09*h5);
+
+  float t=s, m=1.0-t;
+  vec2 a=uP[r*4], b=uP[r*4+1], c=uP[r*4+2], d=uP[r*4+3];
+  vec2 pos = m*m*m*a + 3.0*m*m*t*b + 3.0*m*t*t*c + t*t*t*d;
+  vec2 tang = normalize(3.0*m*m*(b-a) + 6.0*m*t*(c-b) + 3.0*t*t*(d-c));
+  vec2 nor = vec2(-tang.y, tang.x);
+
+  float taper = (0.45 + 0.55*sin(3.14159*clamp(s*0.9+0.05,0.0,1.0))) * (1.0 - 0.62*smoothstep(0.72,1.04,s));
+  float w = uW[r]*taper*(0.70 + 0.62*vnoise(vec2(s*4.0, fr*9.1)));
+
+  float u = pow(h3, 1.35)*2.0 - 1.0;
+  if (strand) {
+    float lane = floor(h3*22.0);
+    float lh = hash2(ivec2(int(lane), r));
+    u = pow((lane + lh)/22.0, 1.35)*2.0 - 1.0;
+    u += (vnoise(vec2(s*5.5 + lh*9.0, lane*3.7 + fr)) - 0.5)*0.22 + (h6-0.5)*0.035*(1.0+2.0*h5);
+  } else {
+    u += (vnoise(vec2(s*19.0, fr*3.7))-0.5)*0.30;
+    u += (h6-0.5)*(h6-0.5)*(h6-0.5)*1.8;
+  }
+  if (spray) u = (h3-0.5)*3.6 + (h6-0.5);
+
+  float tip = smoothstep(0.80,1.07,s + (vnoise(vec2(u*4.0, fr*11.0))-0.5)*0.22);
+  float wave  = sin(TAU*(1.7*s - 1.0*uPhase) + fr*1.7);
+  float wave2 = sin(TAU*(4.0*s - 2.0*uPhase) + u*1.6 + fr);
+  pos += nor*uSide[r]*(u*w + wave*w*0.15 + wave2*w*0.045);
+  pos += (nor*(h6-0.5)*150.0 + tang*h5*90.0) * tip*tip;
+
+  float n = 1.0 + floor(h7*2.0);
+  float ang = TAU*(n*uPhase + h8);
+  pos += vec2(cos(ang), sin(ang+h5*TAU)) * (strand ? 1.2 + 2.0*h5 : 2.0 + 9.0*h5*h5) * (spray?2.5:1.0);
+
+  // Small wisps lift off and settle back.
+  float cell = floor(s0*13.0);
+  uint key = uint(r*97) + uint(int(cell)+8);
+  float k1=rnd(key,21u), k2=rnd(key,22u), k3=rnd(key,23u);
+  float cyc = fract(uPhase + k1);
+  float e = smoothstep(0.0,0.48,cyc)*(1.0-smoothstep(0.52,1.0,cyc));
+  float near = 1.0 - abs(fract(s0*13.0)-0.5)*2.0;
+  float lift = (k2 < 0.55 && h7 < near*0.45 && u > -0.15) ? e : 0.0;
+  vec2 cloud = vec2(cos(TAU*h8 + TAU*uPhase), sin(TAU*h8 + TAU*uPhase)) * sqrt(h5);
+  pos += lift*(nor*uSide[r]*(k3<0.7?1.0:-1.0)*(50.0+130.0*k3) + tang*(k1-0.5)*110.0 + cloud*(25.0+60.0*h6));
+
+  vec3 mCol = vec3(0.0); float mLight = 1.0, mSize = 2.0, mAlpha = 1.0, mSoft = 0.15; bool mAdd = false;
+  if (uStyle == 2) {
+    float obst = ARC2[1].w;                       // a composition can give its orbs a bigger share
+    float BODYF = 0.84 - obst, ORBF = 0.05 + obst;
+    const float ARCF = 0.03;
+    float qv = q;
+    if (ARC2[0].w > 0.5) qv = q < ORBF ? BODYF + q : (q < ORBF + BODYF ? q - ORBF : q);   // orbs behind the bodies
+    if (qv < BODYF) {
+      float x = qv/BODYF; int k = 0; float acc = BSH[0];
+      while (k < 8 && x > acc) { k++; acc += BSH[k]; }
+      vec4 P = BP[k];
+      float vv = BCOL[k];
+      int mode = int(floor(vv/4096.0)); vv -= 4096.0*float(mode);
+      int seg = int(floor(vv/64.0)); vv -= 64.0*float(seg);
+      int c2 = int(floor(vv/8.0)); int c1 = int(vv - 8.0*float(c2) + 0.5);
+      bool bead = mode >= 1;
+      float sm = bead ? h1 : clamp(h1 + 0.025*(h5 - 0.5)*sin(TAU*(uPhase + h2)), 0.0, 0.995);
+      float uu = h3*2.0 - 1.0;
+      float rowf = 0.0;
+      if (bead) {
+        // Beads sit on a grid of rows along the band, every other row shifted half a bead.
+        vec4 A4 = BA[k], C4 = BC[k];
+        float Lp = (length((A4.zw - A4.xy)*uRef) + length((C4.xy - A4.zw)*uRef) + length((C4.zw - C4.xy)*uRef))*0.92;
+        float nrows = max(floor(P.w*2.0/9.0), 1.0);
+        rowf = floor(min(h3, 0.9999)*nrows);
+        float stag = mod(rowf, 2.0);
+        float nb = max(floor(Lp/9.0), 1.0);
+        sm = clamp((floor(h1*nb - 0.5*stag) + 0.5*stag + 0.5)/nb, 0.0, 0.995);
+        uu = (rowf + 0.5)/nrows*2.0 - 1.0;
+      }
+      vec2 p0 = bodyAt(k, sm);
+      vec2 tg2 = normalize(bodyAt(k, min(sm + 0.004, 0.999)) - p0);
+      vec2 nr2 = vec2(-tg2.y, tg2.x);
+      float lens = 0.22 + 0.78*pow(sin(3.14159*clamp(sm*0.97 + 0.015, 0.0, 1.0)), 0.7);
+      float wn = 0.85 + 0.30*vnoise(vec2(sm*5.0, float(k)*7.3));
+      float wt;
+      if (P.z > 0.01) wt = P.w*lens*(1.0 - 0.55*smoothstep(0.62, 1.0, sm))*wn;
+      else wt = P.w*mix(1.0, clamp(-P.z, 0.05, 30.0), sm)*(P.y > 0.5 ? lens : 1.0)*(bead ? 1.0 : wn);
+      int ci = c1;
+      if (mode == 2) { int pc = int(floor(sm*float(max(seg, 1)))); ci = ((pc + int(rowf)/3) & 1) == 0 ? c1 : c2; }
+      else if (mode == 3) { ci = ((int(rowf)/3) & 1) == 0 ? c1 : c2; }
+      mCol = uPal[ci];
+      if (bead) {
+        vec2 j = (vec2(h5, h6) - 0.5)*4.4;
+        pos = p0 + nr2*(uu*wt) + j;
+        float hl = clamp(0.5 - 0.09*(j.x + j.y), 0.0, 1.0);
+        mLight = (0.58 + 0.55*hl)*(1.0 - 0.4*smoothstep(1.6, 2.2, length(j)));
+        mSize = 4.6; mAlpha = 0.97; mSoft = 0.1;
+      } else {
+        bool onLane = h4 > 0.6;
+        if (onLane) {
+          float lane = floor(h3*14.0);
+          uu = (lane + hash2(ivec2(int(lane), k)))/14.0*2.0 - 1.0 + (h7 - 0.5)*0.015;
+        }
+        float wav = sin(TAU*(2.0*sm - uPhase) + float(k)*1.9);
+        float edgeM = smoothstep(0.80, 1.0, abs(uu));
+        pos = p0 + nr2*(uu*wt + wav*wt*0.06) + (tg2*(h5 - 0.5) + nr2*(h6 - 0.5))*(2.0 + 10.0*edgeM);
+        mLight = (0.78 + 0.22*vnoise(vec2(uu*6.0, sm*9.0 + float(k)))) * (1.0 - 0.82*edgeM)
+               * (onLane ? 0.80 : 1.0) + 0.26*smoothstep(0.2, -0.8, uu)*(1.0 - edgeM);
+        mSize = 3.2 + 2.0*h6*h6; mAlpha = 0.97; mSoft = 0.15;
+      }
+    } else if (qv < BODYF + ORBF) {
+      float xo = (qv - BODYF)/ORBF; int o = 0;
+      while (o < 7 && xo > ORS[o]) o++;
+      vec4 O = ORB[o];
+      float R = O.z*min(uRef.x, uRef.y)/1080.0;
+      vec2 c = O.xy*uRef + 22.0*vec2(sin(TAU*uPhase + float(o)), cos(TAU*uPhase + float(o)*1.7));
+      float rho = sqrt(h1), an = TAU*h2;
+      vec2 dd = vec2(cos(an), sin(an))*rho;
+      pos = c + dd*R;
+      vec3 n = vec3(dd, sqrt(max(1.0 - rho*rho, 0.0)));
+      float l = clamp(dot(n, normalize(vec3(-0.5, -0.6, 0.62))), 0.0, 1.0);
+      mCol = uPal[int(O.w + 0.5)];
+      mLight = 0.22 + 1.05*l*l;
+      if ((o & 1) == 1 && rho < 0.5 && O.z < 100.0 && obst < 0.01) mLight *= 0.12;
+      if (O.z >= 100.0) mLight = 0.85 + 0.35*l;      // big orbs are flat suns, not glossy balls
+      mSize = 2.0 + 1.0*h6; mAlpha = 0.97; mSoft = 0.2;
+    } else if (qv < BODYF + ORBF + ARCF) {
+      int a = min(int((qv - BODYF - ORBF)/ARCF*5.0), 4);
+      vec4 E = ARC1[a], F = ARC2[a];
+      float R = min(uRef.x, uRef.y)/1080.0;
+      float th = F.z + F.y*h1;
+      vec2 e = vec2(cos(th)*E.z, sin(th)*E.w)*R;
+      pos = E.xy*uRef + mat2(cos(F.x), sin(F.x), -sin(F.x), cos(F.x))*e + (vec2(h5, h6) - 0.5)*2.0;
+      float dth = th - (F.z + F.y*fract(uPhase + float(a)*0.21));
+      float bead2 = exp(-dth*dth/0.004);
+      mCol = uPal[5];
+      mLight = 0.30 + 1.5*bead2;
+      mSize = 1.5 + 2.5*bead2; mAlpha = 0.45 + 0.5*bead2; mSoft = 0.5;
+    } else {
+      float tw = 0.5 + 0.5*sin(TAU*(floor(1.0 + h7*2.0)*uPhase + h8));
+      float ang = TAU*(floor(1.0 + h5*2.0)*uPhase + h6);
+      pos = vec2(h1, h3)*uRef + vec2(cos(ang), sin(ang))*(6.0 + 14.0*h5);
+      int ci = int(h4*4.0);
+      mCol = uPal[ci == 0 ? 1 : (ci == 1 ? 2 : (ci == 2 ? 3 : 0))];
+      mLight = 0.25 + 0.9*tw*h8;
+      mSize = 1.5 + 2.0*h6*h6; mAlpha = 0.8; mSoft = 0.3;
+    }
+  }
+
+  float inkFade = 1.0, inkRad = 0.0, inkAge = 0.0;
+  if (uStyle == 1) {
+    inkAge = fract(uPhase + fr*0.1429 + 0.09*h2);
+    // A drop: thin shells of pigment that sink, roll up into a mushroom and fray.
+    float shell = floor(h3*5.0);
+    inkRad = (shell + 0.55 + (h6-0.5)*0.55*(0.3+h7))/5.0;
+    float ang = TAU*h1;
+    float spread = 1.0 - exp(-inkAge*2.8);
+    vec2 q = vec2(cos(ang), sin(ang))*inkRad*(35.0 + 150.0*spread);
+    float seed = fr*2.37;
+    q.y += 150.0*spread*(1.0 - 0.6*inkRad);
+    for (int j = 0; j < 2; j++) {
+      float side = j == 0 ? -1.0 : 1.0;
+      vec2 c = vec2(side*(45.0 + 75.0*spread), 150.0*spread + 25.0*sin(seed*3.0 + side));
+      vec2 d = q - c;
+      float th = -side*7.0*spread*exp(-dot(d,d)/(105.0*105.0));
+      q = c + mat2(cos(th), sin(th), -sin(th), cos(th))*d;
+    }
+    q += curl(q*0.011 + seed, inkAge*1.4 + seed)*spread*70.0;
+    q += curl(q*0.024 - seed, inkAge*2.0)*spread*(0.35 + inkAge)*38.0;
+    q += curl(q*0.055 + seed*1.9, inkAge*2.6)*inkAge*16.0;
+    q += vec2(h8-0.5, h4-0.5)*(5.0 + 22.0*inkAge*inkAge);
+    float lean = sin(seed*4.1)*0.9;                       // each drop falls its own way
+    q = mat2(cos(lean), sin(lean), -sin(lean), cos(lean))*q*(1.05 + 0.55*fract(seed*0.71));
+    pos = DROP[r]*uRef + q;
+    inkFade = smoothstep(0.0, 0.07, inkAge)*(1.0 - smoothstep(0.55, 1.0, inkAge));
+  }
+
+  // Motes: a thin, dim scatter over the whole screen, crowded toward the edges and corners.
+  // Each drifts on a small closed orbit that repeats exactly once or twice per loop.
+  if (mote) {
+    vec2 v = vec2(h1, h3)*2.0 - 1.0;
+    v = sign(v)*pow(abs(v), vec2(0.55));
+    float ang = TAU*(floor(1.0 + h7*2.0)*uPhase + h8);
+    pos = uRef*(0.5 + 0.5*v*1.03) + vec2(cos(ang), sin(ang + h5*TAU))*(14.0 + 46.0*h5);
+  }
+
+  float spark = 0.0;
+
+  // Flow engine. The grain rides the current, feels the finger, and a soft critically damped
+  // spring brings it home. Light grains come back last.
+  vState = vec4(0.0);
+  if (uSim == 1) {
+    vec2 off = aState.xy, vel = aState.zw;
+    vec2 at = pos + off;
+    vec2 flow = texture(uFlow, at / uRef).xy;
+    float k = mix(1.6, 6.5, h5*h5);
+    float drag = 2.0*sqrt(k)*1.1;
+    float grip = (r == 0) ? 0.55 : mix(0.65, 1.15, h6);
+    vec2 acc = -k*off - drag*vel + flow*grip*drag*1.15;
+    vec2 rel = at - uFinger.xy;
+    float d = length(rel);
+    vec2 dir = d > 1.0 ? rel/d : vec2(cos(TAU*h8), sin(TAU*h8));
+    acc += dir * uFinger.z * 2600.0*(0.35+h7) * exp(-d*d/(85.0*85.0));
+    float g = uFinger.w * exp(-d*d/(250.0*250.0));
+    vec2 tangent = vec2(-dir.y, dir.x);
+    acc += g * (-dir*(d - 15.0 - 190.0*h7*h7)*3.6 + tangent*(260.0 + 520.0*h5) - vel*1.3);
+    vel += acc*uDt;
+    off += vel*uDt;
+    float far = length(off);
+    if (far > 420.0) off *= 420.0/far;
+    float rest = exp(-uDt*uSettle*uSettle*5.0);
+    off *= rest;
+    vel *= rest;
+    vState = vec4(off, vel);
+    pos += off;
+    spark += min(length(vel)/1400.0, 0.35) + g*0.06;
+  }
+
+  // Tilt: grains slide downhill, the light ones further, and bunch toward the low side.
+  // Each ribbon moves as one body so its threads stay crisp; only spray runs ahead.
+  vec2 slosh = mix(uTilt.zw, uTilt.xy, fract(fr*0.37 + 0.2));
+  float lean = length(slosh);
+  if (lean > 0.0005) {
+    vec2 dn = slosh/lean;
+    pos += slosh*(110.0 + 26.0*fr + 24.0*h5) * (spray ? 2.0 : 1.0);
+    float along = dot(pos - uRef*0.5, dn);
+    float edge = 0.5*(abs(dn.x)*uRef.x + abs(dn.y)*uRef.y);
+    pos += dn*max(edge - along, 0.0)*lean*0.11;
+  }
+
+  // Breathing: everything draws into a slow turning cloud, then lets go.
+  if (uBreath > 0.0) {
+    vec2 rel = pos - uRef*0.5;
+    float th = uBreath*(0.35 + 0.5*h5);
+    rel = mat2(cos(th), sin(th), -sin(th), cos(th))*rel;
+    pos = uRef*0.5 + rel*(1.0 - uBreath*(0.38 + 0.30*h7));
+  }
+
+  // Entry and exit. Every grain has its own moment, decided by a slow patchy field, so dust
+  // condenses out of the dark in drifting clouds instead of arriving as finished shapes.
+  float lp = 1.0;
+  if (uScatter > 0.0) {
+    float patchy = vnoise(pos*0.0042 + vec2(fr*3.1, 7.0));
+    float delay = clamp(0.55*patchy + 0.45*h5, 0.0, 1.0);
+    lp = clamp(((1.0 - uScatter) - 0.62*delay)/0.38, 0.0, 1.0);
+    float away = 1.0 - lp;
+    away = away*away*sqrt(away);
+    vec2 drift = curl(pos*0.0055 + fr*1.7, 0.7)*0.9 + vec2(cos(TAU*h8), sin(TAU*h8))*0.4;
+    pos += drift*away*(70.0 + 420.0*h5*h5);
+  }
+
+  float crest = 1.0 - smoothstep(-0.75, 0.95, u);
+  float fold  = 0.70 + 0.60*vnoise(vec2(u*3.2 + fr*5.0, s*3.0));
+  float streak= 0.78 + 0.44*vnoise(vec2(u*13.0, s*4.0 + fr));
+  float light = (0.40 + 0.86*crest) * fold * streak * (1.0 + 0.18*wave) * (0.66+0.68*h8);
+  float rim = smoothstep(-1.12,-0.9,u)*(1.0-smoothstep(-0.9,-0.6,u));
+  light += rim*0.34;
+
+  float mixv = smoothstep(0.15,0.85, s + (vnoise(vec2(s*4.0,u*2.0+fr))-0.5)*0.8);
+  vec3 col = mix(uPal[COLA[r]], uPal[COLB[r]], mixv);
+  col = mix(col, uPal[0], rim*0.35);
+
+  // Charging: colour rises to the battery level; above it the dust waits in pale silver.
+  if (uCharge.y > 0.001) {
+    float level = uRef.y*(1.02 - 1.04*uCharge.x)
+                + 38.0*sin(pos.x*0.006 + TAU*2.0*uPhase) + (h5-0.5)*90.0;
+    float above = smoothstep(-55.0, 55.0, level - pos.y);
+    float luma = dot(col, vec3(0.30,0.59,0.11));
+    col = mix(col, vec3(0.80,0.84,0.90)*luma*0.80, above*uCharge.y);
+    col += uPal[1] * exp(-(level-pos.y)*(level-pos.y)/2600.0) * 0.55*uCharge.y;
+  }
+  float lum = LUM[r];
+  if (uStyle == 1) {
+    col = mix(uPal[COLA[r]], uPal[COLB[r]], smoothstep(0.2, 0.9, inkRad));
+    col = mix(col, uPal[1], (1.0 - smoothstep(0.0, 0.35, inkRad))*0.5);
+    light = (0.62 + 0.55*(1.0 - inkRad))*(0.75 + 0.5*h8);
+    lum = 0.92;
+  }
+  if (uStyle == 2) { col = mCol; light = mLight; lum = 0.95; }
+  if (mote) {
+    float tw = 0.5 + 0.5*sin(TAU*(floor(1.0 + h7*2.0)*uPhase + h8));
+    col = mix(mix(uPal[1], uPal[2], h6), uPal[5], step(0.82, h5)*0.6);
+    light = 0.28 + 0.55*tw*h3;
+    lum = 1.0;
+  }
+  col *= light*lum * (1.0 + spark) * 1.38 * (1.0 - 0.18*uBreath);
+  col = col / (1.0 + 0.16*col);                      // soft highlight roll-off
+
+  // Quiet viewing area around the clock, and a calm bottom edge.
+  float clockZone = (1.0-smoothstep(260.0,470.0,abs(pos.x-uRef.x*0.5)))
+                  * (1.0-smoothstep(uRef.y*0.20,uRef.y*0.33,pos.y));
+  col *= 1.0 - 0.62*clockZone;
+  col *= 1.0 - 0.50*smoothstep(uRef.y*0.81,uRef.y,pos.y);
+
+  float size = (1.90 + 1.85*h6*h6) * uGrain;
+  float alpha = 0.97;
+  vSoft = 0.15;
+  if (r == 0) { size *= 1.5; alpha = 0.55; vSoft = 0.6; }
+  if (r == 6) { size *= 1.6; alpha = 0.45; vSoft = 0.8; }
+  if (spray)  { size *= 0.85; alpha *= 0.70; }
+  if (h7 > 0.996 && !glint) { size *= 3.0; alpha = 0.24; vSoft = 1.0; }
+  if (glint)  {
+    size = (3.5 + 5.0*uGlow)*(0.7+0.3*uGrain); alpha = 0.30*uGlow; vSoft = 1.0;
+    col = mix(col, uPal[1], 0.5)*(1.5 + 0.8*sin(TAU*(2.0*uPhase+h8)));
+  }
+  if (uStyle == 2) { size = mSize*uGrain; alpha = mAlpha; vSoft = mSoft; tip = 0.0; glint = mAdd; fade = 1.0; }
+  if (mote) { size = (1.5 + 1.3*h6*h6)*uGrain; alpha = 0.55; vSoft = 0.45; tip = 0.0; }
+  alpha *= fade * (1.0 - 0.55*tip);
+  alpha *= smoothstep(0.0, 0.6, lp);
+  size *= 0.6 + 0.4*lp;
+  if (uStyle == 1) {
+    size = (2.4 + 2.8*h6*h6)*(0.8 + 0.8*inkAge)*uGrain;
+    alpha = (0.62 - 0.30*inkAge)*inkFade;
+    vSoft = 0.75;
+    if (h7 > 0.985) { size *= 2.6; alpha *= 0.35; vSoft = 1.0; }
+    glint = false;
+  }
+
+  // Scale by fit, so rotating the phone rearranges the ribbons without enlarging grains.
+  float scale = max(uRes.x/uRef.x, uRes.y/uRef.y);
+  vec2 px = (pos - uRef*0.5)*scale;
+  gl_Position = vec4(px.x/(uRes.x*0.5), -px.y/(uRes.y*0.5), 0.0, 1.0);
+  size *= scale;
+  if (size < 1.8) { alpha *= size/1.8; size = 1.8; }   // avoids shimmer from sub-pixel grains
+  gl_PointSize = size;
+  vColor = vec4(col*alpha, glint ? 0.0 : alpha);
+}

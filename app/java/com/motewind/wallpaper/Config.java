@@ -1,0 +1,39 @@
+package com.motewind.wallpaper;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+
+/** Loads the user's choices. Keys changed in 3.0 so old indices are not misread. */
+final class Config {
+    static SharedPreferences prefs(Context c) {
+        return c.getSharedPreferences("motewind3", Context.MODE_PRIVATE);
+    }
+
+    static Options load(Context c) {
+        SharedPreferences p = prefs(c);
+        Options o = new Options();
+        o.density = get(p, "density", o.density, Options.DENSITY.length);
+        o.speed = get(p, "speed", o.speed, Options.SPEED.length);
+        o.glow = get(p, "glow", o.glow, Options.GLOW.length);
+        o.grain = get(p, "grain", o.grain, Options.GRAIN.length);
+        o.fps = get(p, "fps", o.fps, Options.FPS.length);
+        o.feel = get(p, "feel", o.feel, Options.FEEL.length);
+        o.charge = get(p, "charge", o.charge, Options.CHARGE_NAMES.length);
+        o.shuffle = get(p, "shuffle", o.shuffle, Options.SHUFFLE_SECONDS.length);
+        o.palette = get(p, "palette", o.palette, Options.PALETTE_NAMES.length);
+        o.shape = get(p, "shape", o.shape, Options.SHAPE_NAMES.length);
+        o.mural = get(p, "mural", o.mural, Murals.COUNT);
+        o.edge = get(p, "edge", o.edge, Options.EDGE_NAMES.length);
+        o.tilt = get(p, "tilt", o.tilt, Options.TILT.length);
+        o.unlock = get(p, "unlock", o.unlock, Options.UNLOCK_NAMES.length);
+        o.pace = get(p, "pace", o.pace, Options.PACES.length);
+        o.style = get(p, "style", o.style, Options.STYLE_NAMES.length);
+        o.pickedAt = p.getLong("pickedAt", 0L);
+        o.dream = get(p, "dream", o.dream, Options.DREAM_NAMES.length);
+        return o;
+    }
+
+    private static int get(SharedPreferences p, String key, int fallback, int n) {
+        return Math.max(0, Math.min(n - 1, p.getInt(key, fallback)));
+    }
+}

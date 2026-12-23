@@ -1,0 +1,8 @@
+# The signing key stays private. build.sh makes a new one if it is missing.
+signing.keystore
+*.keystore
+build/
+dist/
+fallback/
+__pycache__/
+*.pyc
