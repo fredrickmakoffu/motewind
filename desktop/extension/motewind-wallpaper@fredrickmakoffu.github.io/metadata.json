@@ -1,0 +1,10 @@
+{
+  "uuid": "motewind-wallpaper@fredrickmakoffu.github.io",
+  "name": "Motewind Wallpaper",
+  "description": "Keeps Motewind running behind your windows, desktop icons and dock as a live wallpaper.",
+  "shell-version": ["51"],
+  "session-modes": ["user", "unlock-dialog"],
+  "url": "https://github.com/fredrickmakoffu/motewind",
+  "version": 1,
+  "version-name": "1.0.0"
+}
