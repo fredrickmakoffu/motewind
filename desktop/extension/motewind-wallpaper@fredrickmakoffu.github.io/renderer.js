@@ -152,27 +152,38 @@ export class RendererControl {
     constructor() {
         this._paused = false;
         this._proxy = null;
+        this._pendingProxy = null;
+        this._ownerChangedId = 0;
+        this._destroyed = false;
 
         const Proxy = Gio.DBusProxy.makeProxyWrapper(CONTROL_XML);
         try {
-            this._proxy = new Proxy(
+            // Create asynchronously so a slow or missing renderer can never
+            // block the shell's main thread during enable().
+            this._pendingProxy = new Proxy(
                 Gio.DBus.session,
                 CONTROL_BUS_NAME,
-                CONTROL_OBJECT_PATH
+                CONTROL_OBJECT_PATH,
+                (proxy, error) => {
+                    this._pendingProxy = null;
+                    if (this._destroyed)
+                        return;
+                    if (error) {
+                        console.debug(`Motewind Wallpaper: control proxy unavailable: ${error.message}`);
+                        return;
+                    }
+
+                    this._proxy = proxy;
+                    this._ownerChangedId = proxy.connect(
+                        'notify::g-name-owner',
+                        () => this._onOwnerChanged()
+                    );
+                    this._onOwnerChanged();
+                }
             );
         } catch (e) {
+            this._pendingProxy = null;
             console.debug(`Motewind Wallpaper: control proxy unavailable: ${e.message}`);
-        }
-
-        if (this._proxy) {
-            this._ownerChangedId = this._proxy.connect(
-                'notify::g-name-owner',
-                () => this._onOwnerChanged()
-            );
-            if (this._proxy.g_name_owner)
-                this._onOwnerChanged();
-        } else {
-            this._ownerChangedId = 0;
         }
     }
 
@@ -204,6 +215,7 @@ export class RendererControl {
     }
 
     destroy() {
+        this._destroyed = true;
         if (this._proxy && this._ownerChangedId) {
             try {
                 this._proxy.disconnect(this._ownerChangedId);
@@ -213,5 +225,6 @@ export class RendererControl {
         }
         this._ownerChangedId = 0;
         this._proxy = null;
+        this._pendingProxy = null;
     }
 }

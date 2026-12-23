@@ -151,10 +151,15 @@ export class WindowManager {
         this._managed = new Map();
         this._mapId = 0;
         this._createId = 0;
+        this._onRendererMapped = null;
     }
 
     setRenderer(renderer) {
         this._renderer = renderer;
+    }
+
+    setRendererMappedCallback(callback) {
+        this._onRendererMapped = callback;
     }
 
     enable() {
@@ -162,8 +167,10 @@ export class WindowManager {
             'map',
             (_wm, actor) => {
                 const window = actor.get_meta_window();
-                if (window && this.isRendererWindow(window))
+                if (window && this.isRendererWindow(window)) {
                     this._manage(window);
+                    this._onRendererMapped?.();
+                }
             }
         );
 
@@ -204,6 +211,7 @@ export class WindowManager {
         this._rendererWindows.clear();
         this._managed.clear();
         this._renderer = null;
+        this._onRendererMapped = null;
     }
 
     _matches(window) {

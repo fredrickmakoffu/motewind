@@ -44,9 +44,14 @@ gnome-extensions disable motewind-wallpaper@fredrickmakoffu.github.io
 - One wallpaper window on the primary monitor. Other monitors keep the normal static GNOME
   background (the brief's later step).
 - No pointer input is forwarded to the wallpaper; clicks and hover on the desktop go to GNOME.
+- A window with a translucent client-side background (for example a transparent terminal)
+  is still treated as opaque for the coverage check, because Mutter does not expose client
+  alpha to shell extensions. Compositor-level window opacity below full opacity is ignored.
 - The extension targets GNOME Shell 51 (`shell-version` in `metadata.json`). GNOME Shell
   internals can change in future releases.
 - Tested in a nested headless GNOME Shell 51.2 at 1280x720: render, overview/Alt-Tab hiding,
   focus preservation, maximize/full-screen pause, lock/unlock pause and resume, disable/enable
-  cleanup, and SIGKILL of the shell leaving no renderer behind. Not yet tested on a physical
-  multi-monitor setup or after a full log-out/log-in on the target machine.
+  cleanup, orphan cleanup, and SIGKILL of the shell leaving no renderer behind. Not yet tested
+  on a physical multi-monitor setup or after a full log-out/log-in on the target machine.
+  Watch the real session after login for a frozen wallpaper: a minimised window can lose
+  frame callbacks on some setups.

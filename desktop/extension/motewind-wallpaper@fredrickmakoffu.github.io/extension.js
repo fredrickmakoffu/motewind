@@ -12,13 +12,17 @@ import {WindowManager} from './windowManager.js';
 const MONITORS_CHANGED_DEBOUNCE_MS = 500;
 const RELAUNCH_DELAY_MS = 100;
 const RELAUNCH_DELAY_ON_ERROR_MS = 1000;
+const MAX_RELAUNCH_DELAY_MS = 10000;
+// A clean exit sooner than this is treated as a failure, not a normal quit.
+const RENDERER_HEALTHY_UPTIME_MS = 5000;
 
 export default class MotewindWallpaperExtension extends Extension {
     enable() {
         this._enabled = true;
         this._launchTimeoutId = 0;
         this._monitorsChangedTimeoutId = 0;
-        this._reloadTime = RELAUNCH_DELAY_MS;
+        this._relaunchDelay = RELAUNCH_DELAY_MS;
+        this._rendererStartedAt = 0;
         this._rendererProcess = null;
         this._signals = [];
 
@@ -88,8 +92,6 @@ export default class MotewindWallpaperExtension extends Extension {
             return;
         }
 
-        this._reloadTime = RELAUNCH_DELAY_MS;
-
         let process;
         try {
             process = new RendererProcess(
@@ -98,31 +100,50 @@ export default class MotewindWallpaperExtension extends Extension {
             );
         } catch (e) {
             console.error(`Motewind Wallpaper: could not start renderer: ${e.message}`);
-            this._scheduleRelaunch(RELAUNCH_DELAY_ON_ERROR_MS);
+            this._backoff();
+            this._scheduleRelaunch(this._relaunchDelay);
             return;
         }
 
         this._rendererProcess = process;
+        this._rendererStartedAt = GLib.get_monotonic_time();
         this._windowManager.setRenderer(process);
 
         // The renderer may have appeared before the control proxy noticed it.
         this._rendererControl.setPaused(this._autoPause.paused ?? false);
     }
 
+    _backoff() {
+        this._relaunchDelay = Math.min(
+            Math.max(this._relaunchDelay * 2, RELAUNCH_DELAY_ON_ERROR_MS),
+            MAX_RELAUNCH_DELAY_MS
+        );
+    }
+
     _onRendererExit(process, status) {
         if (process !== this._rendererProcess)
             return;
 
+        const uptimeMs = this._rendererStartedAt > 0
+            ? (GLib.get_monotonic_time() - this._rendererStartedAt) / 1000
+            : 0;
+
         this._rendererProcess = null;
+        this._rendererStartedAt = 0;
         this._windowManager.setRenderer(null);
 
-        if (status === null || status !== 0)
-            this._reloadTime = RELAUNCH_DELAY_ON_ERROR_MS;
-        else
-            this._reloadTime = RELAUNCH_DELAY_MS;
+        if (uptimeMs >= RENDERER_HEALTHY_UPTIME_MS) {
+            this._relaunchDelay = status === 0
+                ? RELAUNCH_DELAY_MS
+                : RELAUNCH_DELAY_ON_ERROR_MS;
+        } else {
+            // Rapid clean exits (e.g. another instance swallowed activation)
+            // must back off just like crashes instead of spinning.
+            this._backoff();
+        }
 
         if (this._enabled)
-            this._scheduleRelaunch(this._reloadTime);
+            this._scheduleRelaunch(this._relaunchDelay);
     }
 
     _scheduleRelaunch(delay) {
@@ -142,6 +163,7 @@ export default class MotewindWallpaperExtension extends Extension {
             return;
 
         this._rendererProcess = null;
+        this._rendererStartedAt = 0;
         this._windowManager.setRenderer(null);
         process.kill();
 
@@ -176,9 +198,8 @@ export default class MotewindWallpaperExtension extends Extension {
             let cmdline;
             try {
                 const file = Gio.File.new_for_path(`/proc/${pid}/cmdline`);
-                const [bytes] = file.load_contents(null);
-                const data = bytes.get_data();
-                cmdline = data.toString('utf8').split('\0').filter(Boolean);
+                const [, contents] = file.load_contents(null);
+                cmdline = new TextDecoder().decode(contents).split('\0').filter(Boolean);
             } catch {
                 continue;
             }
@@ -225,6 +246,7 @@ export default class MotewindWallpaperExtension extends Extension {
 
         const process = this._rendererProcess;
         this._rendererProcess = null;
+        this._rendererStartedAt = 0;
         if (process) {
             this._windowManager.setRenderer(null);
             process.kill();

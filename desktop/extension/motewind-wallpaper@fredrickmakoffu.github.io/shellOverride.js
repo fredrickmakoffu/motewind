@@ -24,6 +24,13 @@ export class ShellOverride {
         this._injectionManager = new InjectionManager();
         this._getAllWindowActors = () => global.get_window_actors();
         this._wallpaperActors = new Set();
+
+        windowManager.setRendererMappedCallback(() => this.refreshWallpapers());
+    }
+
+    refreshWallpapers() {
+        for (const actor of this._wallpaperActors)
+            actor.refresh();
     }
 
     _isRenderer(window) {

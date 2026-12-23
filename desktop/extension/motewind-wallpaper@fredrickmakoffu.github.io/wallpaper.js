@@ -5,6 +5,9 @@ import St from 'gi://St';
 
 const FADE_ANIMATION_TIME = 1000;
 const RENDERER_POLL_INTERVAL_MS = 200;
+// Stop polling after ~15s if no renderer appears; a map event or refresh()
+// restarts the search without keeping a timer alive forever.
+const MAX_POLL_ATTEMPTS = 75;
 
 /**
  * Lives inside a Meta.BackgroundActor. Once the renderer window exists on
@@ -30,6 +33,7 @@ class LiveWallpaper extends St.Widget {
         this._source = null;
         this._sourceDestroyId = 0;
         this._pollId = 0;
+        this._pollAttempts = 0;
         this._disposed = false;
 
         // A Meta.BackgroundActor normally only paints its own background
@@ -77,8 +81,10 @@ class LiveWallpaper extends St.Widget {
     }
 
     _applyWallpaper() {
-        if (this._disposed || this._wallpaper)
+        if (this._disposed || this._wallpaper || this._pollId)
             return;
+
+        this._pollAttempts = 0;
 
         const operation = () => {
             if (this._disposed) {
@@ -92,6 +98,12 @@ class LiveWallpaper extends St.Widget {
                 this._pollId = 0;
                 return GLib.SOURCE_REMOVE;
             }
+
+            this._pollAttempts++;
+            if (this._pollAttempts >= MAX_POLL_ATTEMPTS) {
+                this._pollId = 0;
+                return GLib.SOURCE_REMOVE;
+            }
             return GLib.SOURCE_CONTINUE;
         };
 
@@ -102,6 +114,19 @@ class LiveWallpaper extends St.Widget {
                 operation
             );
         }
+    }
+
+    // Called when the renderer window is mapped, so a late/delayed renderer
+    // is picked up immediately instead of relying on a long-lived timer.
+    refresh() {
+        if (this._disposed)
+            return;
+
+        if (this._pollId) {
+            GLib.source_remove(this._pollId);
+            this._pollId = 0;
+        }
+        this._applyWallpaper();
     }
 
     _attach(renderer) {

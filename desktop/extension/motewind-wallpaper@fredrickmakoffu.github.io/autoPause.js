@@ -218,6 +218,13 @@ export class AutoPause {
             if (!window.showing_on_its_workspace())
                 continue;
 
+            // Fully transparent/faded compositor windows do not hide the
+            // desktop. Client-side alpha (e.g. a transparent terminal) is
+            // not exposed by Mutter; that remains a documented limitation.
+            const actor = window.get_compositor_private();
+            if (actor && actor.opacity < 255)
+                continue;
+
             rects.push(window.get_frame_rect());
         }
 
