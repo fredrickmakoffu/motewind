@@ -166,7 +166,8 @@ def main():
         except Exception:
             pass
 
-    page = {'view': None, 'ready': False, 'paused': False, 'closed': False, 'seen_settings': None}
+    page = {'view': None, 'ready': False, 'paused': False, 'closed': False,
+            'web_terminated': False, 'seen_settings': None}
 
     def eval_js(script):
         view = page['view']
@@ -227,6 +228,15 @@ def main():
                 page['ready'] = True
                 apply_pause()
         view.connect('load-changed', on_load_changed)
+
+        # If WebKit's web process is OOM-killed or crashes, the GTK window
+        # would otherwise stay alive showing an empty page. Exit so the
+        # wallpaper extension relaunches a fresh renderer (with backoff).
+        def on_web_process_terminated(_view, reason):
+            page['web_terminated'] = True
+            print('Motewind: web process terminated (%s); exiting so the wallpaper can restart' % reason, flush=True)
+            app.quit()
+        view.connect('web-process-terminated', on_web_process_terminated)
         win.connect('close-request', lambda *_: page.update(closed=True) or False)
 
         if a.wallpaper:
@@ -253,7 +263,7 @@ def main():
                     eval_js('window.motewind && window.motewind.applyOptions(%s);' %
                             json.dumps(settings, separators=(',', ':')))
                 return True
-            GLib.timeout_add(GLib.PRIORITY_DEFAULT, 1000, watch_settings)
+            GLib.timeout_add(1000, watch_settings)
 
         view.load_uri(url)
         win.present()
@@ -266,7 +276,8 @@ def main():
         app_id = 'org.motewind.Desktop'
     app = Gtk.Application(application_id=app_id)
     app.connect('activate', activate)
-    sys.exit(app.run([]))
+    status = app.run([])
+    sys.exit(1 if page.get('web_terminated') else status)
 
 
 if __name__ == '__main__':
