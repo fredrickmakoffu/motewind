@@ -11,6 +11,13 @@ The same living-dust engine as the Android app, as a desktop app. The grain shad
     motewind --fullscreen     # full screen; press Esc inside the window to leave, F to toggle
     motewind --browser        # fallback: serve locally and open your default browser
 
+To hold it behind your windows as a real GNOME wallpaper, enable the bundled extension
+(`install.sh` copies it to `~/.local/share/gnome-shell/extensions/`):
+
+    gnome-extensions enable motewind-wallpaper@fredrickmakoffu.github.io
+
+GNOME 51, and log out and back in once. See `extension/README.md`.
+
 Remove it with `./uninstall.sh`.
 
 ## Use
@@ -34,14 +41,22 @@ hidden or minimised. Lower Density or Frame rate in Fine tune on a laptop batter
 
 ## As a true wallpaper
 
-GNOME has no live wallpaper support, so `motewind --wallpaper` only opens a borderless full-screen window titled
-"Motewind Wallpaper". Holding it behind your windows needs a small GNOME Shell extension: see `EXTENSION_BRIEF.md`.
+GNOME has no live wallpaper support, so `motewind --wallpaper` opens a borderless window for the
+GNOME Shell extension to hold behind your windows. The extension lives in
+`desktop/extension/motewind-wallpaper@fredrickmakoffu.github.io/`; `install.sh` copies it to
+`~/.local/share/gnome-shell/extensions/`. Enable it once and log out and back in:
+
+    gnome-extensions enable motewind-wallpaper@fredrickmakoffu.github.io
+
+See `desktop/extension/README.md` for how it works and its known limits. GNOME 51 only.
 
 ## Files
 
     web/            the page (index.html, engine.js, app.js; data.js and murals.js are generated)
     motewind-desktop  the window launcher (GTK4 + WebKitGTK; falls back to the browser)
+    extension/      GNOME Shell 51 extension that holds the wallpaper behind windows
     build_web.py    packs ../app/assets into web/data.js; ../tools/gen_murals.py writes web/murals.js
 
-Tested here: the page in headless Chromium (render, pointer stirring and gathering, all twelve murals, no GL errors).
-Not tested here: the GTK window, the installer, and anything on a real Fedora desktop.
+Tested by the original author: the page in headless Chromium (render, pointer stirring and gathering, all twelve
+murals, no GL errors). The GTK window and the wallpaper extension were checked in a nested headless GNOME Shell 51.2
+(see `extension/README.md`); a full log-out/log-in on a real desktop is still to be confirmed.

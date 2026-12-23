@@ -15,9 +15,20 @@ Exec=$HOME/.local/bin/motewind
 Terminal=false
 Categories=Graphics;
 DESK
+ext="$here/extension/motewind-wallpaper@fredrickmakoffu.github.io"
+if [ -d "$ext" ]; then
+  extdir="$HOME/.local/share/gnome-shell/extensions"
+  mkdir -p "$extdir"
+  rm -rf "$extdir/motewind-wallpaper@fredrickmakoffu.github.io"
+  cp -r "$ext" "$extdir/motewind-wallpaper@fredrickmakoffu.github.io"
+fi
 if ! python3 -c "import gi; gi.require_version('WebKit','6.0')" 2>/dev/null; then
   echo "The window needs WebKitGTK 6. Install it with:"
   echo "  sudo dnf install webkitgtk6.0 python3-gobject gtk4"
   echo "(Until then 'motewind --browser' opens it in your browser instead.)"
 fi
 echo "Installed. Run: motewind   (or motewind --fullscreen)"
+if command -v gnome-extensions >/dev/null 2>&1; then
+  echo "To use it as a live GNOME wallpaper, enable the extension and log out and back in:"
+  echo "  gnome-extensions enable motewind-wallpaper@fredrickmakoffu.github.io"
+fi

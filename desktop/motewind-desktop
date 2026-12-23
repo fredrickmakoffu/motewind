@@ -3,15 +3,25 @@
 
   motewind-desktop                 a normal window
   motewind-desktop --fullscreen    full screen (use it as a screensaver you start yourself)
-  motewind-desktop --wallpaper     borderless full-screen window titled "Motewind Wallpaper", no panel,
-                                   meant to be held behind your windows by a shell extension
+  motewind-desktop --wallpaper     borderless window titled "Motewind Wallpaper", meant to be held behind
+                                   your windows by the Motewind Wallpaper GNOME Shell extension
   motewind-desktop --browser       skip the window and open the default browser instead
 """
-import argparse, http.server, os, socketserver, subprocess, sys, threading
+import argparse, ctypes, http.server, os, signal, socketserver, subprocess, sys, threading
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 WEB = next(p for p in (os.path.join(HERE, 'web'), os.path.join(HERE, '..', 'share', 'motewind', 'web'),
                        os.path.expanduser('~/.local/share/motewind/web')) if os.path.isdir(p))
+
+CONTROL_XML = """<node>
+  <interface name="org.motewind.Wallpaper.Control">
+    <method name="SetPaused">
+      <arg name="paused" type="b" direction="in"/>
+    </method>
+  </interface>
+</node>"""
+CONTROL_PATH = '/org/motewind/Wallpaper/Control'
+CONTROL_INTERFACE = 'org.motewind.Wallpaper.Control'
 
 
 def serve():
@@ -36,9 +46,12 @@ def main():
     if not a.browser:
         try:
             import gi
-            gi.require_version('Gtk', '4.0'); gi.require_version('WebKit', '6.0')
-            from gi.repository import Gtk, WebKit, GLib
+            gi.require_version('Gtk', '4.0'); gi.require_version('Gdk', '4.0'); gi.require_version('WebKit', '6.0')
+            from gi.repository import Gtk, Gdk, Gio, WebKit
         except (ImportError, ValueError):
+            if a.wallpaper:
+                print('WebKitGTK 6 not found (sudo dnf install webkitgtk6.0 python3-gobject gtk4).')
+                sys.exit(1)
             print('WebKitGTK 6 not found (sudo dnf install webkitgtk6.0 python3-gobject gtk4); opening the browser instead.')
             a.browser = True
     if a.browser:
@@ -47,9 +60,41 @@ def main():
     data = os.path.expanduser('~/.local/share/motewind/webkit')
     os.makedirs(data, exist_ok=True)
 
+    if a.wallpaper:
+        # If the shell/extension that spawned us dies, take the WebKit
+        # processes down with us instead of leaving a live wallpaper orphan.
+        try:
+            ctypes.CDLL(None).prctl(1, signal.SIGTERM)  # PR_SET_PDEATHSIG
+        except Exception:
+            pass
+
+    page = {'view': None, 'ready': False, 'paused': False}
+
+    def apply_pause():
+        view = page['view']
+        if view is None or not page['ready']:
+            return
+        script = 'window.motewind && window.motewind.setPaused(%s);' % (
+            'true' if page['paused'] else 'false')
+        def done(v, res, _user_data=None):
+            try:
+                v.evaluate_javascript_finish(res)
+            except Exception:
+                pass
+        view.evaluate_javascript(script, -1, None, None, None, done, None)
+
+    def on_control_call(_conn, _sender, _path, _iface, method, params, invocation):
+        if method == 'SetPaused':
+            (paused,) = params.unpack()
+            page['paused'] = bool(paused)
+            print('Motewind wallpaper: %s' % ('paused' if page['paused'] else 'running'), flush=True)
+            apply_pause()
+            invocation.return_value(None)
+
     def activate(app):
         session = WebKit.NetworkSession.new(data, os.path.join(data, 'cache'))
         view = WebKit.WebView(network_session=session)
+        page['view'] = view
         s = view.get_settings()
         s.set_enable_webgl(True)
         s.set_hardware_acceleration_policy(WebKit.HardwareAccelerationPolicy.ALWAYS)
@@ -57,8 +102,36 @@ def main():
         win = Gtk.ApplicationWindow(application=app, default_width=1280, default_height=720)
         win.set_title('Motewind Wallpaper' if a.wallpaper else 'Motewind')
         win.set_child(view)
-        if a.wallpaper: win.set_decorated(False)
-        if a.wallpaper or a.fullscreen: win.fullscreen()
+        if a.wallpaper:
+            win.set_decorated(False)
+            win.set_resizable(False)
+            win.set_focusable(False)
+            win.set_can_focus(False)
+            display = Gdk.Display.get_default()
+            monitors = display.get_monitors() if display else None
+            if monitors is not None and monitors.get_n_items() > 0:
+                geo = monitors.get_item(0).get_geometry()
+                if geo.width > 0 and geo.height > 0:
+                    win.set_default_size(geo.width, geo.height)
+                    win.set_size_request(geo.width, geo.height)
+        elif a.fullscreen:
+            win.fullscreen()
+
+        def on_load_changed(v, event):
+            if event == WebKit.LoadEvent.FINISHED:
+                page['ready'] = True
+                apply_pause()
+        view.connect('load-changed', on_load_changed)
+
+        if a.wallpaper:
+            conn = app.get_dbus_connection()
+            if conn is not None:
+                try:
+                    iface = Gio.DBusNodeInfo.new_for_xml(CONTROL_XML).lookup_interface(CONTROL_INTERFACE)
+                    conn.register_object(CONTROL_PATH, iface, on_control_call, None, None)
+                except Exception as e:
+                    print('Motewind wallpaper: control interface unavailable: %s' % e, flush=True)
+
         view.load_uri(url)
         win.present()
 

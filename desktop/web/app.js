@@ -40,11 +40,11 @@
   canvas.addEventListener('pointerleave', () => { if (!pressed) scene.touchUp(); });
 
   // ---- frame loop
-  let last = performance.now(), lastDraw = 0, hidden = document.hidden;
+  let last = performance.now(), lastDraw = 0, hidden = document.hidden, paused = false;
   document.addEventListener('visibilitychange', () => { hidden = document.hidden; last = performance.now(); if (!hidden) scene.wake(now()); });
   const frame = (ms) => {
     requestAnimationFrame(frame);
-    if (hidden) return;
+    if (hidden || paused) return;
     const fps = scene.touching() ? 60 : Options.FPS[o.fps];
     if (ms - lastDraw < 1000 / fps - 2) return;
     lastDraw = ms;
@@ -104,5 +104,12 @@
     if (e.key === 'f' || e.key === 'F') { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {}); }
     if (e.key === 'Escape') panel.classList.remove('open');
   });
-  window.motewind = { scene, renderer, options: o, pick };
+  // The wallpaper extension pauses the loop while the desktop is covered or
+  // locked, then wakes the dust back in when it uncovers it.
+  window.motewind = { scene, renderer, options: o, pick, setPaused(value) {
+    const next = !!value;
+    if (next === paused) return;
+    paused = next;
+    if (!paused) { last = performance.now(); lastDraw = 0; scene.wake(now()); }
+  } };
 })();

@@ -33,9 +33,13 @@ Samsung; the app has a screensaver (Daydream) as well.
 ## Desktop (Fedora and other Linux)
 
 See `desktop/README.md`. In short: `sudo dnf install webkitgtk6.0 python3-gobject gtk4`, then `desktop/install.sh`.
-A GNOME extension to hold it behind your windows is specified in `desktop/EXTENSION_BRIEF.md` and not built yet.
+The GNOME Shell extension that holds it behind your windows is in `desktop/extension/` (GNOME 51);
+enable it with `gnome-extensions enable motewind-wallpaper@fredrickmakoffu.github.io` and see
+`desktop/README.md` for the one-time logout. The specification it implements is `desktop/EXTENSION_BRIEF.md`.
 
 ## Status
 
 Built and checked offline (renders, physics and loop timing). The Android app has been used on a Galaxy S21 up to
-version 10; later versions and the desktop launcher have not been run on real hardware by the author of this code.
+version 10. The desktop window and GNOME 51 wallpaper extension were tested in a nested headless GNOME Shell 51.2;
+they have not yet been run by the author of the Android/desktop code, and the real GNOME desktop session was not
+logged out and back in during that test.
