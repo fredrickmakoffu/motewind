@@ -18,6 +18,12 @@ gnome-extensions disable motewind-wallpaper@fredrickmakoffu.github.io
 ./uninstall.sh
 ```
 
+## Changing the wallpaper
+
+Open **Motewind Settings** from the app grid, or run `motewind --settings`, and pick a style, mural,
+colour, density or speed. The settings window writes `~/.config/motewind/settings.json`; the wallpaper
+renderer watches that file and applies changes live within about a second. No logout is needed.
+
 ## How it works
 
 - `extension.js` starts `~/.local/bin/motewind --wallpaper` as a `Meta.WaylandClient` subprocess,

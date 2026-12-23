@@ -8,6 +8,7 @@ The same living-dust engine as the Android app, as a desktop app. The grain shad
     sudo dnf install webkitgtk6.0 python3-gobject gtk4     # once; check the name with: dnf search webkitgtk
     ./install.sh
     motewind                  # window
+    motewind --settings       # settings window; changes update the live wallpaper immediately
     motewind --fullscreen     # full screen; press Esc inside the window to leave, F to toggle
     motewind --browser        # fallback: serve locally and open your default browser
 
@@ -39,6 +40,13 @@ ground line, rather than stretching. They are a first pass: tell me which deserv
 Defaults: Rich density, 30 fps untouched, 60 fps while the pointer is stirring. It stops drawing when the window is
 hidden or minimised. Lower Density or Frame rate in Fine tune on a laptop battery. Murals use 40% more grains than Dust.
 
+## Change the wallpaper
+
+Open **Motewind Settings** from the app grid, or run `motewind --settings`. Pick the style (Dust, Ink in
+water or a Mural), mural/scene, colour, pointer feel, density, speed and frame rate. Changes are written
+to `~/.config/motewind/settings.json` and apply live to the GNOME wallpaper within about a second; no
+logout or restart is needed. You can also press **S** in a normal `motewind` window to use the same panel.
+
 ## As a true wallpaper
 
 GNOME has no live wallpaper support, so `motewind --wallpaper` opens a borderless window for the
@@ -53,7 +61,7 @@ See `desktop/extension/README.md` for how it works and its known limits. GNOME 5
 ## Files
 
     web/            the page (index.html, engine.js, app.js; data.js and murals.js are generated)
-    motewind-desktop  the window launcher (GTK4 + WebKitGTK; falls back to the browser)
+    motewind-desktop  the window launcher (GTK4 + WebKitGTK; settings file lives in ~/.config/motewind)
     extension/      GNOME Shell 51 extension that holds the wallpaper behind windows
     build_web.py    packs ../app/assets into web/data.js; ../tools/gen_murals.py writes web/murals.js
 

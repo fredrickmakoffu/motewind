@@ -33,8 +33,9 @@ Samsung; the app has a screensaver (Daydream) as well.
 ## Desktop (Fedora and other Linux)
 
 See `desktop/README.md`. In short: `sudo dnf install webkitgtk6.0 python3-gobject gtk4`, then `desktop/install.sh`.
-The GNOME Shell extension that holds it behind your windows is in `desktop/extension/` (GNOME 51);
-enable it with `gnome-extensions enable motewind-wallpaper@fredrickmakoffu.github.io` and see
+Change the style, mural, colours or motion from **Motewind Settings** (or `motewind --settings`); changes apply
+live to the wallpaper. The GNOME Shell extension that holds it behind your windows is in `desktop/extension/`
+(GNOME 51); enable it with `gnome-extensions enable motewind-wallpaper@fredrickmakoffu.github.io` and see
 `desktop/README.md` for the one-time logout. The specification it implements is `desktop/EXTENSION_BRIEF.md`.
 
 ## Status

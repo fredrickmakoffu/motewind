@@ -3,11 +3,34 @@
 (() => {
   const params = new URLSearchParams(location.search);
   const KEY = 'motewind-desktop';
+  const LIMITS = { density: 3, speed: 3, glow: 3, grain: 2, fps: 2, feel: 3, shuffle: 3, palette: 10,
+                   shape: 6, wake: 1, edge: 2, mural: MURALS.names.length - 1, style: 2 };
+  const wallNow = () => Math.floor((Date.now() - new Date().getTimezoneOffset() * 60000) / 1000);
+  const cleanOptions = (raw) => {
+    const out = {};
+    if (!raw || typeof raw !== 'object') return out;
+    for (const [k, max] of Object.entries(LIMITS)) {
+      const v = raw[k];
+      if (v === null || v === '' || typeof v === 'boolean' || !isFinite(+v)) continue;
+      out[k] = Math.max(0, Math.min(max, Math.round(+v)));
+    }
+    const p = raw.pickedAt;
+    if (p !== null && p !== '' && typeof p !== 'boolean' && isFinite(+p) && +p >= 0)
+      out.pickedAt = Math.floor(+p);
+    return out;
+  };
   const scene = new Scene();
   const o = scene.options;
-  try { Object.assign(o, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { /* private window */ }
+  try { Object.assign(o, cleanOptions(JSON.parse(localStorage.getItem(KEY) || '{}'))); } catch (e) { /* private window */ }
   for (const [k, v] of params) if (k in o && !isNaN(+v)) o[k] = +v;
-  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(o)); } catch (e) { /* ignore */ } };
+  const shared = params.get('settings');
+  if (shared) { try { Object.assign(o, cleanOptions(JSON.parse(shared))); } catch (e) { /* ignore bad url */ } }
+  const save = () => {
+    try { localStorage.setItem(KEY, JSON.stringify(o)); } catch (e) { /* ignore */ }
+    try {
+      fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(o) }).catch(() => {});
+    } catch (e) { /* ignore */ }
+  };
 
   const canvas = document.getElementById('c');
   let renderer;
@@ -64,7 +87,24 @@
     gear.classList.add('on'); clearTimeout(uiTimer);
     uiTimer = setTimeout(() => { if (!panel.classList.contains('open')) gear.classList.remove('on'); }, 2500);
   }
-  const pick = (key, value) => { o[key] = value; if (['mural', 'shape', 'shuffle'].includes(key)) o.pickedAt = Math.floor((Date.now() - new Date().getTimezoneOffset() * 60000) / 1000); save(); build(); };
+  const pick = (key, value) => { o[key] = value; if (['mural', 'shape', 'shuffle'].includes(key)) o.pickedAt = wallNow(); save(); build(); };
+  // Called by the wallpaper process when settings change in the settings window.
+  function applyOptions(raw) {
+    const next = cleanOptions(raw);
+    let changed = false, panelDirty = false, shapeChanged = false;
+    for (const k of Object.keys(LIMITS)) {
+      if (!(k in next) || o[k] === next[k]) continue;
+      o[k] = next[k]; changed = true; panelDirty = true;
+      if (['mural', 'shape', 'shuffle'].includes(k)) shapeChanged = true;
+    }
+    if ('pickedAt' in next) {
+      if (o.pickedAt !== next.pickedAt) { o.pickedAt = next.pickedAt; changed = true; }
+    } else if (shapeChanged) {
+      o.pickedAt = wallNow();
+    }
+    if (!changed) return;
+    if (panelDirty) build();
+  }
   function select(label, key, names, groups) {
     const row = document.createElement('label'); row.className = 'row';
     const s = document.createElement('select');
@@ -94,10 +134,11 @@
     reset.onclick = () => { Object.assign(o, Options.defaults()); save(); build(); };
     more.appendChild(reset); panel.appendChild(more);
     const hint = document.createElement('p'); hint.className = 'hint';
-    hint.textContent = 'Move to part the dust, hold to gather it. F for full screen, S for this panel.';
+    hint.textContent = 'Move to part the dust, hold to gather it. F for full screen, S for this panel. Changes update your live wallpaper.';
     panel.appendChild(hint);
   }
   build();
+  if (params.get('panel') === '1') { panel.classList.add('open'); gear.classList.add('on'); }
   gear.onclick = () => { panel.classList.toggle('open'); };
   addEventListener('keydown', (e) => {
     if (e.key === 's' || e.key === 'S') panel.classList.toggle('open');
@@ -106,7 +147,7 @@
   });
   // The wallpaper extension pauses the loop while the desktop is covered or
   // locked, then wakes the dust back in when it uncovers it.
-  window.motewind = { scene, renderer, options: o, pick, setPaused(value) {
+  window.motewind = { scene, renderer, options: o, pick, applyOptions, setPaused(value) {
     const next = !!value;
     if (next === paused) return;
     paused = next;

@@ -2,12 +2,13 @@
 """Motewind for Fedora: opens the dust in a window, full screen, or as a borderless wallpaper-mode window.
 
   motewind-desktop                 a normal window
+  motewind-desktop --settings      the settings window; changes apply live to the GNOME wallpaper
   motewind-desktop --fullscreen    full screen (use it as a screensaver you start yourself)
   motewind-desktop --wallpaper     borderless window titled "Motewind Wallpaper", meant to be held behind
                                    your windows by the Motewind Wallpaper GNOME Shell extension
   motewind-desktop --browser       skip the window and open the default browser instead
 """
-import argparse, ctypes, http.server, os, signal, socketserver, subprocess, sys, threading
+import argparse, ctypes, http.server, json, math, os, signal, socketserver, subprocess, sys, threading, urllib.parse
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 WEB = next(p for p in (os.path.join(HERE, 'web'), os.path.join(HERE, '..', 'share', 'motewind', 'web'),
@@ -23,12 +24,99 @@ CONTROL_XML = """<node>
 CONTROL_PATH = '/org/motewind/Wallpaper/Control'
 CONTROL_INTERFACE = 'org.motewind.Wallpaper.Control'
 
+SETTINGS_KEYS = {
+    'density', 'speed', 'glow', 'grain', 'fps', 'feel', 'shuffle', 'palette',
+    'shape', 'wake', 'edge', 'mural', 'style', 'pickedAt',
+}
+
+
+def settings_path():
+    base = os.environ.get('XDG_CONFIG_HOME') or os.path.expanduser('~/.config')
+    return os.path.join(base, 'motewind', 'settings.json')
+
+
+def _numeric_settings(data):
+    if not isinstance(data, dict):
+        return {}
+    out = {}
+    for key, value in data.items():
+        if key not in SETTINGS_KEYS or isinstance(value, bool):
+            continue
+        if not isinstance(value, (int, float)) or not math.isfinite(value):
+            continue
+        out[key] = value
+    return out
+
+
+def read_settings():
+    try:
+        with open(settings_path(), 'r', encoding='utf-8') as f:
+            return _numeric_settings(json.load(f))
+    except Exception:
+        return {}
+
+
+def write_settings(data):
+    clean = _numeric_settings(data)
+    try:
+        path = settings_path()
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = path + '.tmp'
+        with open(tmp, 'w', encoding='utf-8') as f:
+            json.dump(clean, f, separators=(',', ':'))
+        os.replace(tmp, path)
+        return True
+    except Exception:
+        return False
+
+
+def settings_stamp():
+    try:
+        st = os.stat(settings_path())
+        return (st.st_mtime_ns, st.st_size)
+    except OSError:
+        return None
+
 
 def serve():
-    """A tiny local server, so the page has a stable address and can remember its settings."""
+    """A tiny local server for the page, its settings API and the wallpaper control."""
     class Quiet(http.server.SimpleHTTPRequestHandler):
         def __init__(self, *a, **k): super().__init__(*a, directory=WEB, **k)
         def log_message(self, *a): pass
+
+        def do_GET(self):
+            if urllib.parse.urlsplit(self.path).path == '/api/settings':
+                data = json.dumps(read_settings(), separators=(',', ':')).encode('utf-8')
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/json')
+                self.send_header('Content-Length', str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+                return
+            super().do_GET()
+
+        def do_POST(self):
+            if urllib.parse.urlsplit(self.path).path != '/api/settings':
+                self.send_error(404)
+                return
+            try:
+                length = int(self.headers.get('Content-Length') or '0')
+            except ValueError:
+                length = 0
+            if length <= 0 or length > 65536:
+                self.send_error(413)
+                return
+            try:
+                data = json.loads(self.rfile.read(length).decode('utf-8'))
+            except Exception:
+                self.send_error(400)
+                return
+            if not write_settings(data):
+                self.send_error(400)
+                return
+            self.send_response(204)
+            self.end_headers()
+
     srv = socketserver.TCPServer(('127.0.0.1', 0), Quiet)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return srv.server_address[1]
@@ -38,16 +126,26 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--fullscreen', action='store_true')
     ap.add_argument('--wallpaper', action='store_true')
+    ap.add_argument('--settings', action='store_true')
     ap.add_argument('--browser', action='store_true')
     a = ap.parse_args()
     port = serve()
-    url = 'http://127.0.0.1:%d/index.html' % port + ('?ui=0' if a.wallpaper else '')
+
+    query = []
+    if a.wallpaper:
+        query.append('ui=0')
+    if a.settings:
+        query.append('panel=1')
+    initial = read_settings()
+    if initial:
+        query.append('settings=' + urllib.parse.quote(json.dumps(initial, separators=(',', ':'))))
+    url = 'http://127.0.0.1:%d/index.html' % port + ('?' + '&'.join(query) if query else '')
 
     if not a.browser:
         try:
             import gi
             gi.require_version('Gtk', '4.0'); gi.require_version('Gdk', '4.0'); gi.require_version('WebKit', '6.0')
-            from gi.repository import Gtk, Gdk, Gio, WebKit
+            from gi.repository import GLib, Gtk, Gdk, Gio, WebKit
         except (ImportError, ValueError):
             if a.wallpaper:
                 print('WebKitGTK 6 not found (sudo dnf install webkitgtk6.0 python3-gobject gtk4).')
@@ -68,20 +166,22 @@ def main():
         except Exception:
             pass
 
-    page = {'view': None, 'ready': False, 'paused': False}
+    page = {'view': None, 'ready': False, 'paused': False, 'closed': False, 'seen_settings': None}
 
-    def apply_pause():
+    def eval_js(script):
         view = page['view']
         if view is None or not page['ready']:
             return
-        script = 'window.motewind && window.motewind.setPaused(%s);' % (
-            'true' if page['paused'] else 'false')
         def done(v, res, _user_data=None):
             try:
                 v.evaluate_javascript_finish(res)
             except Exception:
                 pass
         view.evaluate_javascript(script, -1, None, None, None, done, None)
+
+    def apply_pause():
+        eval_js('window.motewind && window.motewind.setPaused(%s);' % (
+            'true' if page['paused'] else 'false'))
 
     def on_control_call(_conn, _sender, _path, _iface, method, params, invocation):
         if method == 'SetPaused':
@@ -99,8 +199,13 @@ def main():
         s.set_enable_webgl(True)
         s.set_hardware_acceleration_policy(WebKit.HardwareAccelerationPolicy.ALWAYS)
         view.set_background_color(__import__('gi').repository.Gdk.RGBA())  # opaque black comes from the page
-        win = Gtk.ApplicationWindow(application=app, default_width=1280, default_height=720)
-        win.set_title('Motewind Wallpaper' if a.wallpaper else 'Motewind')
+        if a.settings:
+            default_w, default_h = 1180, 760
+        else:
+            default_w, default_h = 1280, 720
+        win = Gtk.ApplicationWindow(application=app, default_width=default_w, default_height=default_h)
+        title = 'Motewind Wallpaper' if a.wallpaper else ('Motewind Settings' if a.settings else 'Motewind')
+        win.set_title(title)
         win.set_child(view)
         if a.wallpaper:
             win.set_decorated(False)
@@ -122,6 +227,7 @@ def main():
                 page['ready'] = True
                 apply_pause()
         view.connect('load-changed', on_load_changed)
+        win.connect('close-request', lambda *_: page.update(closed=True) or False)
 
         if a.wallpaper:
             conn = app.get_dbus_connection()
@@ -132,10 +238,33 @@ def main():
                 except Exception as e:
                     print('Motewind wallpaper: control interface unavailable: %s' % e, flush=True)
 
+            # Pick up edits from `motewind --settings` (or hand-edited JSON)
+            # and apply them to the happening page without restarting.
+            page['seen_settings'] = settings_stamp()
+            def watch_settings():
+                if page['closed'] or page['view'] is None:
+                    return False
+                if not page['ready']:
+                    return True
+                stamp = settings_stamp()
+                if stamp != page['seen_settings']:
+                    page['seen_settings'] = stamp
+                    settings = read_settings()
+                    eval_js('window.motewind && window.motewind.applyOptions(%s);' %
+                            json.dumps(settings, separators=(',', ':')))
+                return True
+            GLib.timeout_add(GLib.PRIORITY_DEFAULT, 1000, watch_settings)
+
         view.load_uri(url)
         win.present()
 
-    app = Gtk.Application(application_id='org.motewind.Wallpaper' if a.wallpaper else 'org.motewind.Desktop')
+    if a.wallpaper:
+        app_id = 'org.motewind.Wallpaper'
+    elif a.settings:
+        app_id = 'org.motewind.Settings'
+    else:
+        app_id = 'org.motewind.Desktop'
+    app = Gtk.Application(application_id=app_id)
     app.connect('activate', activate)
     sys.exit(app.run([]))
 
