@@ -3,7 +3,7 @@
 (() => {
   const params = new URLSearchParams(location.search);
   const KEY = 'motewind-desktop';
-  const LIMITS = { density: 3, speed: 3, glow: 3, grain: 2, fps: 2, feel: 3, shuffle: 3, palette: 10,
+  const LIMITS = { density: 3, speed: 3, glow: 3, grain: 3, fps: 2, feel: 3, shuffle: 3, palette: 10,
                    shape: 6, wake: 1, edge: 2, mural: MURALS.names.length - 1, style: 2 };
   const wallNow = () => Math.floor((Date.now() - new Date().getTimezoneOffset() * 60000) / 1000);
   const cleanOptions = (raw) => {

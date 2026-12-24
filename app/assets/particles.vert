@@ -429,7 +429,7 @@ void main(){
   vec2 px = (pos - uRef*0.5)*scale;
   gl_Position = vec4(px.x/(uRes.x*0.5), -px.y/(uRes.y*0.5), 0.0, 1.0);
   size *= scale;
-  if (size < 1.8) { alpha *= size/1.8; size = 1.8; }   // avoids shimmer from sub-pixel grains
+  if (size < 1.4) { alpha *= size/1.4; size = 1.4; }   // avoids shimmer from sub-pixel grains
   gl_PointSize = size;
   vColor = vec4(col*alpha, glint ? 0.0 : alpha);
 }

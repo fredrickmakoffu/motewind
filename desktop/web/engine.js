@@ -6,7 +6,7 @@ const Options = {
   DENSITY: [170000, 260000, 320000, 400000], DENSITY_NAMES: ['Light', 'Balanced', 'Rich', 'Maximum'],
   SPEED: [0.4, 0.65, 1.0, 1.5], SPEED_NAMES: ['Drifting', 'Slow', 'Standard', 'Brisk'],
   GLOW: [0, 0.5, 1.0, 1.8], GLOW_NAMES: ['Off', 'Faint', 'Standard', 'Strong'],
-  GRAIN: [1.0, 1.3, 1.75], GRAIN_NAMES: ['Silk', 'Fine', 'Textured'],
+  GRAIN: [0.45, 0.65, 1.0, 1.4], GRAIN_NAMES: ['Finest', 'Fine', 'Standard', 'Textured'],
   FPS: [24, 30, 60], FPS_NAMES: ['24 fps', '30 fps', '60 fps'],
   FEEL: [0, 0.65, 1.0, 1.5], FEEL_NAMES: ['Off', 'Subtle', 'Medium', 'Strong'],
   STYLE_NAMES: ['Dust', 'Ink in water', 'Mural'],
@@ -31,8 +31,8 @@ const Options = {
   MOODS: [1, 1, 8, 9, 9, 0, 2, 4, 1, 1],
   defaults() {
     // Desktop defaults: rich and calm, 30 fps untouched, 60 while the pointer is stirring.
-    return { density: 2, speed: 2, glow: 2, grain: 0, fps: 1, feel: 1, shuffle: 0, palette: 0, shape: 0,
-             wake: 0, edge: 1, mural: 0, style: 0, pickedAt: 0 };
+    return { density: 2, speed: 2, glow: 2, grain: 1, fps: 1, feel: 1, shuffle: 0, palette: 0, shape: 0,
+             wake: 0, edge: 1, mural: 0, style: 0, pickedAt: 0, grainV: 2 };
   },
 };
 
@@ -179,8 +179,11 @@ class Scene {
     this.updateShape(o, wallSeconds, now, e);
     this.updateMotion(now);
     this.style = o.style;
+    // Finer grains cover less, so use more of them to keep the shapes full (capped for modest GPUs).
+    const g = this.grain; let more = g < 1 ? Math.min(2, Math.pow(1 / g, 1.2)) : 1;
     if (this.style === 2) this.count = Math.floor(this.count * 7 / 5);
     if (this.style === 1) this.count = Math.floor(this.count * 3 / 5);
+    this.count = Math.min(Math.floor(this.count * more), 900000);
     this.updatePalette(o, (wallSeconds % 86400) / 3600, e);
     this.updateFlow(o, now, dt);
     this.edge = Options.EDGE[o.edge];
