@@ -14,6 +14,8 @@ const Options = {
   SHUFFLE_SECONDS: [0, 600, 3600, 86400], SHUFFLE_NAMES: ['Off', 'Every 10 minutes', 'Every hour', 'Every day'],
   SHAPE_NAMES: ['Sweep', 'Vortex', 'Tide', 'Plume', 'Halo', 'Ribbon', 'Veil'],
   WAKE_NAMES: ['On', 'Off'],
+  BACK_NAMES: ['Black', 'Mist', 'Horizon', 'Aurora', 'Glow'],
+  BACKAMT: [0.6, 1.0, 1.6], BACKAMT_NAMES: ['Faint', 'Soft', 'Strong'],
   PALETTE_NAMES: ['Time of day', 'Amber', 'Moonlit', 'Ember', 'Verdigris', 'Violet', 'Rose', 'Graphite', 'Lagoon', 'Dawn', 'Daylight'],
   PALETTES: [
     [1,.95,.82, .97,.80,.48, .98,.60,.13, .80,.32,.07, .52,.37,.19, .48,.72,.65],
@@ -32,7 +34,7 @@ const Options = {
   defaults() {
     // Desktop defaults: rich and calm, 30 fps untouched, 60 while the pointer is stirring.
     return { density: 2, speed: 2, glow: 2, grain: 1, fps: 1, feel: 1, shuffle: 0, palette: 0, shape: 0,
-             wake: 0, edge: 1, mural: 0, style: 0, pickedAt: 0, grainV: 2 };
+             wake: 0, edge: 1, mural: 0, style: 0, pickedAt: 0, back: 4, backAmt: 1 };
   },
 };
 
@@ -181,12 +183,14 @@ class Scene {
     this.style = o.style;
     // Finer grains cover less, so use more of them to keep the shapes full (capped for modest GPUs).
     const g = this.grain; let more = g < 1 ? Math.min(2, Math.pow(1 / g, 1.2)) : 1;
+    if (o.style === 2) this.grain = g * 0.8;   // Mural's base grains are larger than Dust's; match them at the same setting
     if (this.style === 2) this.count = Math.floor(this.count * 7 / 5);
     if (this.style === 1) this.count = Math.floor(this.count * 3 / 5);
     this.count = Math.min(Math.floor(this.count * more), 900000);
     this.updatePalette(o, (wallSeconds % 86400) / 3600, e);
     this.updateFlow(o, now, dt);
     this.edge = Options.EDGE[o.edge];
+    this.back = o.back; this.backAmt = Options.BACKAMT[o.backAmt] * this.lightFade;
     this.snap = false;
   }
   updateMotion(now) {
@@ -299,7 +303,7 @@ class Renderer {
     this.program = this.link(SHADERS.vert, SHADERS.frag, true);
     this.loc = this.NAMES.map((n) => gl.getUniformLocation(this.program, n));
     this.glow = this.link(SHADERS.glowVert, SHADERS.glowFrag, false);
-    this.gLoc = ['uRes', 'uPal', 'uPhase', 'uAmount'].map((n) => gl.getUniformLocation(this.glow, n));
+    this.gLoc = ['uRes', 'uPal', 'uPhase', 'uAmount', 'uBack', 'uBackAmt'].map((n) => gl.getUniformLocation(this.glow, n));
     this.vao = gl.createVertexArray();
     this.states = [gl.createBuffer(), gl.createBuffer()];
     this.tf = gl.createTransformFeedback();
@@ -332,9 +336,10 @@ class Renderer {
     gl.bindVertexArray(this.vao);
     gl.disableVertexAttribArray(0);
     const light = s.edge * s.lightFade;
-    if (light > 0) {
+    if (light > 0 || s.back > 0) {
       gl.useProgram(this.glow);
       gl.uniform2f(this.gLoc[0], W, H); gl.uniform3fv(this.gLoc[1], s.palette); gl.uniform1f(this.gLoc[2], s.phase); gl.uniform1f(this.gLoc[3], light);
+      gl.uniform1f(this.gLoc[4], s.back); gl.uniform1f(this.gLoc[5], s.backAmt);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
     gl.useProgram(this.program);

@@ -29,6 +29,12 @@ Remove it with `./uninstall.sh`.
   Objects groups, with the colours, glow, grain, density and the shape schedule. Time-of-day colour uses your clock.
 - Not on the desktop: tilt, charging fill, unlock gather and breathing.
 
+## Backdrop
+
+Instead of plain black, pick a slow colour field drawn from your palette: Mist, Horizon, Aurora or Glow (default),
+with a strength setting under Fine tune. Black is still there. It follows the colour you choose, so it changes
+with the time of day.
+
 ## Wide screens
 
 Dust and Ink keep the grain size and re-route the paths for landscape. Mural scenes (Fire to Orrery, Maasai) are stretched

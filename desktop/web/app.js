@@ -4,7 +4,7 @@
   const params = new URLSearchParams(location.search);
   const KEY = 'motewind-desktop';
   const LIMITS = { density: 3, speed: 3, glow: 3, grain: 3, fps: 2, feel: 3, shuffle: 3, palette: 10,
-                   shape: 6, wake: 1, edge: 2, mural: MURALS.names.length - 1, style: 2 };
+                   shape: 6, wake: 1, edge: 2, back: 4, backAmt: 2, mural: MURALS.names.length - 1, style: 2 };
   const wallNow = () => Math.floor((Date.now() - new Date().getTimezoneOffset() * 60000) / 1000);
   const cleanOptions = (raw) => {
     const out = {};
@@ -123,12 +123,13 @@
     if (o.style === 2) panel.appendChild(select('Mural', 'mural', MURALS.names, [['Scenes', 0, 7], ['Objects', 7, MURALS.names.length]]));
     if (o.style === 0) panel.appendChild(select('Shape', 'shape', Options.SHAPE_NAMES));
     panel.appendChild(select('Colour', 'palette', Options.PALETTE_NAMES));
+    panel.appendChild(select('Backdrop', 'back', Options.BACK_NAMES));
     panel.appendChild(select('Pointer', 'feel', Options.FEEL_NAMES));
     panel.appendChild(select('Edge light', 'edge', Options.EDGE_NAMES));
     panel.appendChild(select('Change shape', 'shuffle', Options.SHUFFLE_NAMES));
     const more = document.createElement('details'); more.innerHTML = '<summary>Fine tune</summary>';
     more.append(select('Density', 'density', Options.DENSITY_NAMES), select('Speed', 'speed', Options.SPEED_NAMES),
-      select('Glow', 'glow', Options.GLOW_NAMES), select('Grain', 'grain', Options.GRAIN_NAMES),
+      select('Backdrop strength', 'backAmt', Options.BACKAMT_NAMES), select('Glow', 'glow', Options.GLOW_NAMES), select('Grain', 'grain', Options.GRAIN_NAMES),
       select('Frame rate', 'fps', Options.FPS_NAMES), select('Fade in on show', 'wake', Options.WAKE_NAMES));
     const reset = document.createElement('button'); reset.textContent = 'Back to the defaults';
     reset.onclick = () => { Object.assign(o, Options.defaults()); save(); build(); };
