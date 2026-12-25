@@ -15,7 +15,13 @@ final class Config {
         o.density = get(p, "density", o.density, Options.DENSITY.length);
         o.speed = get(p, "speed", o.speed, Options.SPEED.length);
         o.glow = get(p, "glow", o.glow, Options.GLOW.length);
+        if (p.contains("grain") && !p.contains("grainV")) {
+            // Version 13 added "Finest" at the front of the list: shift an older saved choice along.
+            p.edit().putInt("grain", Math.min(p.getInt("grain", 0) + 1, Options.GRAIN.length - 1)).putInt("grainV", 2).apply();
+        }
         o.grain = get(p, "grain", o.grain, Options.GRAIN.length);
+        o.back = get(p, "back", o.back, Options.BACK_NAMES.length);
+        o.backAmt = get(p, "backAmt", o.backAmt, Options.BACKAMT.length);
         o.fps = get(p, "fps", o.fps, Options.FPS.length);
         o.feel = get(p, "feel", o.feel, Options.FEEL.length);
         o.charge = get(p, "charge", o.charge, Options.CHARGE_NAMES.length);

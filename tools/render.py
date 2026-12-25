@@ -43,10 +43,11 @@ class Sim:
         w,h = self.size
         if self.size not in _fbo: _fbo[self.size] = ctx.simple_framebuffer(self.size, components=4)
         f = _fbo[self.size]; f.use(); f.clear(0,0,0,1)
-        if self.u['uAmount'][0] > 0:
+        if self.u['uAmount'][0] > 0 or self.u['uBack'][0] > 0:
             gprog['uRes'].value = self.size
             gprog['uPal'].write(struct.pack('18f', *self.u['uPal'])); gprog['uPhase'].value = self.u['uPhase'][0]
             gprog['uAmount'].value = self.u['uAmount'][0]
+            gprog['uBack'].value = self.u['uBack'][0]; gprog['uBackAmt'].value = self.u['uBackAmt'][0]
             gvao.render(moderngl.TRIANGLES, vertices=3)
         for name, v in self.u.items():
             if name not in prog or name == 'flow': continue

@@ -8,8 +8,11 @@ class Options {
     static final String[] SPEED_NAMES = {"Drifting", "Slow", "Standard", "Brisk"};
     static final float[] GLOW = {0f, 0.5f, 1.0f, 1.8f};
     static final String[] GLOW_NAMES = {"Off", "Faint", "Standard", "Strong"};
-    static final float[] GRAIN = {1.0f, 1.3f, 1.75f};
-    static final String[] GRAIN_NAMES = {"Silk", "Fine", "Textured"};
+    static final float[] GRAIN = {0.7f, 1.0f, 1.3f, 1.75f};
+    static final String[] GRAIN_NAMES = {"Finest", "Silk", "Fine", "Textured"};
+    static final String[] BACK_NAMES = {"Black", "Mist", "Horizon", "Aurora", "Glow"};
+    static final float[] BACKAMT = {0.3f, 0.55f, 0.9f};
+    static final String[] BACKAMT_NAMES = {"Faint", "Soft", "Strong"};
     static final int[] FPS = {24, 30, 60};
     static final String[] FPS_NAMES = {"24 fps", "30 fps", "60 fps"};
     static final float[] FEEL = {0f, 0.65f, 1.0f, 1.5f};
@@ -50,6 +53,6 @@ class Options {
     static final int[]   MOODS  = {1,  1,    8,    9,  9,   0,   2,   4,     1,   1};
 
     long pickedAt = 0;
-    int density = 1, speed = 2, glow = 2, grain = 0, fps = 1, feel = 1, charge = 0, shuffle = 0,
-            palette = 0, shape = 0, dream = 0, edge = 1, mural = 0, tilt = 1, unlock = 0, pace = 0, style = 0;
+    int density = 1, speed = 2, glow = 2, grain = 1, fps = 1, feel = 1, charge = 0, shuffle = 0,
+            palette = 0, shape = 0, dream = 0, edge = 1, mural = 0, tilt = 1, unlock = 0, pace = 0, style = 0, back = 0, backAmt = 1;
 }

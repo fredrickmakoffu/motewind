@@ -19,7 +19,7 @@ final class DustRenderer {
             "uTilt", "uScatter", "uBreath", "uStyle",
             "BA", "BC", "BP", "BCOL", "BSH", "ORB", "ARC1", "ARC2", "ORS"};
     private final int[] loc = new int[NAMES.length];
-    private int glowProgram, glowRes, glowPal, glowPhase, glowAmount;
+    private int glowProgram, glowRes, glowPal, glowPhase, glowAmount, glowBack, glowBackAmt;
     private int program, vao, width = 1, height = 1;
     // Two state buffers: one is read while the other is written, then they swap.
     private final int[] states = new int[2], flowTex = new int[1];
@@ -56,6 +56,8 @@ final class DustRenderer {
         glowPal = GLES30.glGetUniformLocation(glowProgram, "uPal");
         glowPhase = GLES30.glGetUniformLocation(glowProgram, "uPhase");
         glowAmount = GLES30.glGetUniformLocation(glowProgram, "uAmount");
+        glowBack = GLES30.glGetUniformLocation(glowProgram, "uBack");
+        glowBackAmt = GLES30.glGetUniformLocation(glowProgram, "uBackAmt");
         int[] a = new int[1];
         GLES30.glGenVertexArrays(1, a, 0);
         vao = a[0];
@@ -89,13 +91,15 @@ final class DustRenderer {
         GLES30.glBindVertexArray(vao);
         GLES30.glDisableVertexAttribArray(0);
         float light = s.edge * s.lightFade;
-        if (light > 0f) {
+        if (light > 0f || s.back > 0f) {
             // The faint light behind everything: one triangle, added to black.
             GLES30.glUseProgram(glowProgram);
             GLES30.glUniform2f(glowRes, width, height);
             GLES30.glUniform3fv(glowPal, 6, s.palette, 0);
             GLES30.glUniform1f(glowPhase, s.phase);
             GLES30.glUniform1f(glowAmount, light);
+            GLES30.glUniform1f(glowBack, s.back);
+            GLES30.glUniform1f(glowBackAmt, s.backAmt);
             GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3);
         }
         GLES30.glUseProgram(program);

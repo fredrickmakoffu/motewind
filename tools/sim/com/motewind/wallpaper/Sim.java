@@ -54,6 +54,7 @@ public final class Sim {
                 print("ORB", s.mOrb); print("ARC1", s.mArc1); print("ARC2", s.mArc2); print("ORS", s.mOrs);
                 print("uSettle", s.settle);
                 print("uAmount", s.edge * s.lightFade);
+                print("uBack", s.back); print("uBackAmt", s.backAmt);
                 print("uFinger", s.finger);
                 if (s.simulating) print("flow", java.util.Arrays.copyOf(s.current.v, s.current.nx * s.current.ny * 2));
                 System.out.println();

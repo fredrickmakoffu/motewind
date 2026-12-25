@@ -100,6 +100,8 @@ public class SettingsActivity extends Activity {
         choice("Density", "density", Options.DENSITY_NAMES, o.density);
         choice("Glow", "glow", Options.GLOW_NAMES, o.glow);
         choice("Edge light", "edge", Options.EDGE_NAMES, o.edge);
+        choice("Backdrop", "back", Options.BACK_NAMES, o.back);
+        choice("Backdrop strength", "backAmt", Options.BACKAMT_NAMES, o.backAmt);
 
         group(fine, "Motion and touch");
         choice("Drift speed", "speed", Options.SPEED_NAMES, o.speed);

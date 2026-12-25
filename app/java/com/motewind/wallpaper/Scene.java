@@ -24,7 +24,7 @@ final class Scene {
             mOrb = new float[32], mOrs = new float[8], mArc1 = new float[20], mArc2 = new float[20], mPal = new float[18];
     private int loadedMural = -1, lastStyle = -1;
     // Entry and exit: 1 = dissolved into the dark, 0 = formed. Wake, unlock and shape changes all use it.
-    float scatter, breath, lightFade = 1f, edge;
+    float scatter, breath, lightFade = 1f, edge, back, backAmt;
     private static final double WAKE = 2.8, MORPH_OUT = 0.9, MORPH_IN = 2.2;
     private double wakeAt = -100, unlockAt = -100, breathStart = -1, morphAt = -1;
     private int shownShape = -1;
@@ -226,6 +226,9 @@ final class Scene {
         style = o.style;
         if (style == 2) count = count * 7 / 5;      // solid fill needs more grains
         if (style == 1) count = count * 3 / 5;      // ink grains are larger, so fewer
+        if (grain < 1f) {                            // finer grains cover less: use more, within what a phone can draw
+            count = Math.min(600000, (int) (count * Math.min(2.0, Math.pow(1.0 / grain, 1.2))));
+        }
         updatePalette(o, (wall % 86400L) / 3600f, ease);
 
         float want = o.charge == 1 || (o.charge == 0 && charging) ? 1f : 0f;
@@ -234,6 +237,8 @@ final class Scene {
 
         updateFlow(o, now, dt);
         edge = Options.EDGE[o.edge];
+        back = o.back;
+        backAmt = Options.BACKAMT[o.backAmt] * lightFade;
         snap = false;
     }
 
