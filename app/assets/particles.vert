@@ -202,7 +202,7 @@ void main(){
         pos = p0 + nr2*(uu*wt) + j;
         float hl = clamp(0.5 - 0.09*(j.x + j.y), 0.0, 1.0);
         mLight = (0.58 + 0.55*hl)*(1.0 - 0.4*smoothstep(1.6, 2.2, length(j)));
-        mSize = 4.6; mAlpha = 0.97; mSoft = 0.1;
+        mSize = 4.0; mAlpha = 0.97; mSoft = 0.1;
       } else {
         bool onLane = h4 > 0.6;
         if (onLane) {
@@ -214,7 +214,7 @@ void main(){
         pos = p0 + nr2*(uu*wt + wav*wt*0.06) + (tg2*(h5 - 0.5) + nr2*(h6 - 0.5))*(2.0 + 10.0*edgeM);
         mLight = (0.78 + 0.22*vnoise(vec2(uu*6.0, sm*9.0 + float(k)))) * (1.0 - 0.82*edgeM)
                * (onLane ? 0.80 : 1.0) + 0.26*smoothstep(0.2, -0.8, uu)*(1.0 - edgeM);
-        mSize = 3.2 + 2.0*h6*h6; mAlpha = 0.97; mSoft = 0.15;
+        mSize = 2.6 + 1.6*h6*h6; mAlpha = 0.97; mSoft = 0.15;
       }
     } else if (qv < BODYF + ORBF) {
       float xo = (qv - BODYF)/ORBF; int o = 0;
@@ -417,9 +417,9 @@ void main(){
   alpha *= smoothstep(0.0, 0.6, lp);
   size *= 0.6 + 0.4*lp;
   if (uStyle == 1) {
-    size = (2.4 + 2.8*h6*h6)*(0.8 + 0.8*inkAge)*uGrain;
+    size = (1.9 + 2.2*h6*h6)*(0.8 + 0.7*inkAge)*uGrain;
     alpha = (0.62 - 0.30*inkAge)*inkFade;
-    vSoft = 0.75;
+    vSoft = 0.55;
     if (h7 > 0.985) { size *= 2.6; alpha *= 0.35; vSoft = 1.0; }
     glint = false;
   }

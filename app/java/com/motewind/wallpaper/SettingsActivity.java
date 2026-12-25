@@ -79,6 +79,10 @@ public class SettingsActivity extends Activity {
             chips("shape", Options.SHAPE_NAMES, o.shape);
         }
 
+        group(list, "Grain");
+        choice("Grain size", "grain", Options.GRAIN_NAMES, o.grain);
+        choice("Density", "density", Options.DENSITY_NAMES, o.density);
+
         group(list, "More");
         final TextView toggle = text("Fine tune", 17, Color.WHITE);
         LinearLayout head = row(toggle, new Runnable() {
@@ -96,8 +100,6 @@ public class SettingsActivity extends Activity {
         list.addView(fine);
 
         group(fine, "Grain and light");
-        choice("Grain", "grain", Options.GRAIN_NAMES, o.grain);
-        choice("Density", "density", Options.DENSITY_NAMES, o.density);
         choice("Glow", "glow", Options.GLOW_NAMES, o.glow);
         choice("Edge light", "edge", Options.EDGE_NAMES, o.edge);
         choice("Backdrop", "back", Options.BACK_NAMES, o.back);

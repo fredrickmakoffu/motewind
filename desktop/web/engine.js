@@ -183,9 +183,8 @@ class Scene {
     this.style = o.style;
     // Finer grains cover less, so use more of them to keep the shapes full (capped for modest GPUs).
     const g = this.grain; let more = g < 1 ? Math.min(2, Math.pow(1 / g, 1.2)) : 1;
-    if (o.style === 2) this.grain = g * 0.8;   // Mural's base grains are larger than Dust's; match them at the same setting
-    if (this.style === 2) this.count = Math.floor(this.count * 7 / 5);
-    if (this.style === 1) this.count = Math.floor(this.count * 3 / 5);
+    if (this.style === 2) this.count = Math.floor(this.count * 9 / 5);
+    if (this.style === 1) this.count = Math.floor(this.count * 4 / 5);
     this.count = Math.min(Math.floor(this.count * more), 900000);
     this.updatePalette(o, (wallSeconds % 86400) / 3600, e);
     this.updateFlow(o, now, dt);

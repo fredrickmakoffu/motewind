@@ -224,8 +224,8 @@ final class Scene {
         updateShape(o, wall, now, ease);
         updateMotion(o, now, dt);
         style = o.style;
-        if (style == 2) count = count * 7 / 5;      // solid fill needs more grains
-        if (style == 1) count = count * 3 / 5;      // ink grains are larger, so fewer
+        if (style == 2) count = count * 9 / 5;      // solid fill needs more grains
+        if (style == 1) count = count * 4 / 5;      // ink grains are larger, so fewer
         if (grain < 1f) {                            // finer grains cover less: use more, within what a phone can draw
             count = Math.min(600000, (int) (count * Math.min(2.0, Math.pow(1.0 / grain, 1.2))));
         }
