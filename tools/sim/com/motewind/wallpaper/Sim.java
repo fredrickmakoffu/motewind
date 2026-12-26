@@ -18,6 +18,8 @@ public final class Sim {
         }
         Scene s = new Scene(p, w);
         double now = 100;
+        ClipScript script = null;
+        int clipNo = 0;
         for (String line; (line = in.readLine()) != null; ) {
             String[] a = line.trim().split(" ");
             if (a[0].equals("size")) s.resize(Integer.parseInt(a[1]), Integer.parseInt(a[2]));
@@ -27,6 +29,8 @@ public final class Sim {
             else if (a[0].equals("move")) s.touchMove(Float.parseFloat(a[1]), Float.parseFloat(a[2]), now);
             else if (a[0].equals("up")) s.touchUp(now);
             else if (a[0].equals("tilt")) s.gravity(Float.parseFloat(a[1]), Float.parseFloat(a[2]));
+            else if (a[0].equals("clipprep")) { script = new ClipScript(Integer.parseInt(a[1])); clipNo = Integer.parseInt(a[1]); ClipScript.prepare(s.options, clipNo); s.gravity(0f, 9.8f); }
+            else if (a[0].equals("clip")) { double ct = Double.parseDouble(a[1]); now = 100 + ct - 1.0 / 60; script.apply(s, ct, Integer.parseInt(a[2]), Integer.parseInt(a[3]), 100 + ct); }
             else if (a[0].equals("wake")) s.wake(now);
             else if (a[0].equals("unlock")) s.unlock(now);
             else if (a[0].equals("breathe")) s.breathe(now);
@@ -55,6 +59,7 @@ public final class Sim {
                 print("uSettle", s.settle);
                 print("uAmount", s.edge * s.lightFade);
                 print("uBack", s.back); print("uBackAmt", s.backAmt);
+                print("uHaze", s.style == 3 ? s.hazeComp + 1 : 0); print("uHazeGrain", s.hazeGrain); print("uHazeAmt", s.hazeAmt);
                 print("uFinger", s.finger);
                 if (s.simulating) print("flow", java.util.Arrays.copyOf(s.current.v, s.current.nx * s.current.ny * 2));
                 System.out.println();

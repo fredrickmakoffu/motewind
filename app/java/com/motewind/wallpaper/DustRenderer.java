@@ -20,6 +20,7 @@ final class DustRenderer {
             "BA", "BC", "BP", "BCOL", "BSH", "ORB", "ARC1", "ARC2", "ORS"};
     private final int[] loc = new int[NAMES.length];
     private int glowProgram, glowRes, glowPal, glowPhase, glowAmount, glowBack, glowBackAmt;
+    private int hazeLoc, hazeGrainLoc, hazeAmtLoc, glowRef, glowFinger, glowSim, glowSettle, glowTilt, glowScatter, glowFlow;
     private int program, vao, width = 1, height = 1;
     // Two state buffers: one is read while the other is written, then they swap.
     private final int[] states = new int[2], flowTex = new int[1];
@@ -58,6 +59,16 @@ final class DustRenderer {
         glowAmount = GLES30.glGetUniformLocation(glowProgram, "uAmount");
         glowBack = GLES30.glGetUniformLocation(glowProgram, "uBack");
         glowBackAmt = GLES30.glGetUniformLocation(glowProgram, "uBackAmt");
+        hazeLoc = GLES30.glGetUniformLocation(glowProgram, "uHaze");
+        hazeGrainLoc = GLES30.glGetUniformLocation(glowProgram, "uHazeGrain");
+        hazeAmtLoc = GLES30.glGetUniformLocation(glowProgram, "uHazeAmt");
+        glowRef = GLES30.glGetUniformLocation(glowProgram, "uRef");
+        glowFinger = GLES30.glGetUniformLocation(glowProgram, "uFinger");
+        glowSim = GLES30.glGetUniformLocation(glowProgram, "uSim");
+        glowSettle = GLES30.glGetUniformLocation(glowProgram, "uSettle");
+        glowTilt = GLES30.glGetUniformLocation(glowProgram, "uTilt");
+        glowScatter = GLES30.glGetUniformLocation(glowProgram, "uScatter");
+        glowFlow = GLES30.glGetUniformLocation(glowProgram, "uFlow");
         int[] a = new int[1];
         GLES30.glGenVertexArrays(1, a, 0);
         vao = a[0];
@@ -91,6 +102,30 @@ final class DustRenderer {
         GLES30.glBindVertexArray(vao);
         GLES30.glDisableVertexAttribArray(0);
         float light = s.edge * s.lightFade;
+        if (s.style == 3) {
+            // Haze: one full-screen pass of soft colour and film grain, no grains at all.
+            if (s.simulating) uploadFlow(s.current);
+            wasSimulating = false;
+            GLES30.glUseProgram(glowProgram);
+            GLES30.glUniform2f(glowRes, width, height);
+            GLES30.glUniform3fv(glowPal, 6, s.palette, 0);
+            GLES30.glUniform1f(glowPhase, s.phase);
+            GLES30.glUniform1f(glowAmount, 0f);
+            GLES30.glUniform1f(glowBack, 0f);
+            GLES30.glUniform1f(glowBackAmt, 0f);
+            GLES30.glUniform1f(hazeLoc, s.hazeComp + 1);
+            GLES30.glUniform1f(hazeGrainLoc, s.hazeGrain);
+            GLES30.glUniform1f(hazeAmtLoc, s.hazeAmt);
+            GLES30.glUniform2fv(glowRef, 1, s.ref, 0);
+            GLES30.glUniform4fv(glowFinger, 1, s.finger, 0);
+            GLES30.glUniform1i(glowSim, s.simulating ? 1 : 0);
+            GLES30.glUniform1f(glowSettle, s.settle);
+            GLES30.glUniform4fv(glowTilt, 1, s.tilt, 0);
+            GLES30.glUniform1f(glowScatter, s.scatter);
+            GLES30.glUniform1i(glowFlow, 0);
+            GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3);
+            return;
+        }
         if (light > 0f || s.back > 0f) {
             // The faint light behind everything: one triangle, added to black.
             GLES30.glUseProgram(glowProgram);
@@ -100,6 +135,7 @@ final class DustRenderer {
             GLES30.glUniform1f(glowAmount, light);
             GLES30.glUniform1f(glowBack, s.back);
             GLES30.glUniform1f(glowBackAmt, s.backAmt);
+            GLES30.glUniform1f(hazeLoc, 0f);
             GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3);
         }
         GLES30.glUseProgram(program);

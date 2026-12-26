@@ -29,6 +29,11 @@ Remove it with `./uninstall.sh`.
   Objects groups, with the colours, glow, grain, density and the shape schedule. Time-of-day colour uses your clock.
 - Not on the desktop: tilt, charging fill, unlock gather and breathing.
 
+## Haze
+
+A fourth style: soft fields of colour with heavy film grain (Moss, Ember, Lagoon, Dusk, Ochre, Ash). The pointer pushes
+the colour around and a hold gathers it. Grain size follows the Grain setting. Palettes other than Time of day recolour it.
+
 ## Backdrop
 
 Instead of plain black, pick a slow colour field drawn from your palette: Mist, Horizon, Aurora or Glow (default),

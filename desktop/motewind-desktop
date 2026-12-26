@@ -26,7 +26,7 @@ CONTROL_INTERFACE = 'org.motewind.Wallpaper.Control'
 
 SETTINGS_KEYS = {
     'density', 'speed', 'glow', 'grain', 'fps', 'feel', 'shuffle', 'palette',
-    'shape', 'wake', 'edge', 'back', 'backAmt', 'mural', 'style', 'pickedAt',
+    'shape', 'wake', 'edge', 'back', 'backAmt', 'mural', 'haze', 'style', 'pickedAt',
 }
 
 

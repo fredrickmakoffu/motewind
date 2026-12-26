@@ -52,6 +52,11 @@ public class SettingsActivity extends Activity {
                 startActivity(new Intent(SettingsActivity.this, PlayActivity.class));
             }
         });
+        action("Make a video", new Runnable() {
+            @Override public void run() {
+                startActivity(new Intent(SettingsActivity.this, ClipActivity.class));
+            }
+        });
         action("Breathe", new Runnable() {
             @Override public void run() {
                 startActivity(new Intent(SettingsActivity.this, PlayActivity.class).putExtra("breathe", true));
@@ -74,6 +79,9 @@ public class SettingsActivity extends Activity {
         swatches(o.palette);
         if (o.style == 2) {
             chipRows("mural", Murals.NAMES, o.mural, new int[] {0, 7, Murals.COUNT}, new String[] {"Scenes", "Objects"});
+        } else if (o.style == 3) {
+            label("Composition");
+            chips("haze", Hazes.NAMES, o.haze);
         } else if (o.style == 0) {
             label("Shape");
             chips("shape", Options.SHAPE_NAMES, o.shape);
@@ -186,7 +194,7 @@ public class SettingsActivity extends Activity {
 
     private void save(String key, int which) {
         android.content.SharedPreferences.Editor e = Config.prefs(this).edit().putInt(key, which);
-        if (key.equals("mural") || key.equals("shape") || key.equals("shuffle")) {
+        if (key.equals("mural") || key.equals("haze") || key.equals("shape") || key.equals("shuffle")) {
             // The shape schedule counts from the moment you pick, so the chip you press is the one you see.
             long ms = System.currentTimeMillis();
             e.putLong("pickedAt", (ms + java.util.TimeZone.getDefault().getOffset(ms)) / 1000);

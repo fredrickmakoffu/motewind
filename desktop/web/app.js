@@ -4,7 +4,7 @@
   const params = new URLSearchParams(location.search);
   const KEY = 'motewind-desktop';
   const LIMITS = { density: 3, speed: 3, glow: 3, grain: 3, fps: 2, feel: 3, shuffle: 3, palette: 10,
-                   shape: 6, wake: 1, edge: 2, back: 4, backAmt: 2, mural: MURALS.names.length - 1, style: 2 };
+                   shape: 6, wake: 1, edge: 2, back: 4, backAmt: 2, mural: MURALS.names.length - 1, haze: HAZES.names.length - 1, style: 3 };
   const wallNow = () => Math.floor((Date.now() - new Date().getTimezoneOffset() * 60000) / 1000);
   const cleanOptions = (raw) => {
     const out = {};
@@ -87,7 +87,7 @@
     gear.classList.add('on'); clearTimeout(uiTimer);
     uiTimer = setTimeout(() => { if (!panel.classList.contains('open')) gear.classList.remove('on'); }, 2500);
   }
-  const pick = (key, value) => { o[key] = value; if (['mural', 'shape', 'shuffle'].includes(key)) o.pickedAt = wallNow(); save(); build(); };
+  const pick = (key, value) => { o[key] = value; if (['mural', 'haze', 'shape', 'shuffle'].includes(key)) o.pickedAt = wallNow(); save(); build(); };
   // Called by the wallpaper process when settings change in the settings window.
   function applyOptions(raw) {
     const next = cleanOptions(raw);
@@ -95,7 +95,7 @@
     for (const k of Object.keys(LIMITS)) {
       if (!(k in next) || o[k] === next[k]) continue;
       o[k] = next[k]; changed = true; panelDirty = true;
-      if (['mural', 'shape', 'shuffle'].includes(k)) shapeChanged = true;
+      if (['mural', 'haze', 'shape', 'shuffle'].includes(k)) shapeChanged = true;
     }
     if ('pickedAt' in next) {
       if (o.pickedAt !== next.pickedAt) { o.pickedAt = next.pickedAt; changed = true; }
@@ -121,6 +121,7 @@
     const h = document.createElement('h1'); h.textContent = 'Motewind'; panel.appendChild(h);
     panel.appendChild(select('Style', 'style', Options.STYLE_NAMES));
     if (o.style === 2) panel.appendChild(select('Mural', 'mural', MURALS.names, [['Scenes', 0, 7], ['Objects', 7, MURALS.names.length]]));
+    if (o.style === 3) panel.appendChild(select('Composition', 'haze', HAZES.names));
     if (o.style === 0) panel.appendChild(select('Shape', 'shape', Options.SHAPE_NAMES));
     panel.appendChild(select('Colour', 'palette', Options.PALETTE_NAMES));
     panel.appendChild(select('Grain', 'grain', Options.GRAIN_NAMES));

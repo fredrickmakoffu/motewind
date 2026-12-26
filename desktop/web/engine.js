@@ -9,7 +9,7 @@ const Options = {
   GRAIN: [0.45, 0.65, 1.0, 1.4], GRAIN_NAMES: ['Finest', 'Fine', 'Standard', 'Textured'],
   FPS: [24, 30, 60], FPS_NAMES: ['24 fps', '30 fps', '60 fps'],
   FEEL: [0, 0.65, 1.0, 1.5], FEEL_NAMES: ['Off', 'Subtle', 'Medium', 'Strong'],
-  STYLE_NAMES: ['Dust', 'Ink in water', 'Mural'],
+  STYLE_NAMES: ['Dust', 'Ink in water', 'Mural', 'Haze'],
   EDGE: [0, 0.16, 0.26], EDGE_NAMES: ['Off', 'Faint', 'Soft'],
   SHUFFLE_SECONDS: [0, 600, 3600, 86400], SHUFFLE_NAMES: ['Off', 'Every 10 minutes', 'Every hour', 'Every day'],
   SHAPE_NAMES: ['Sweep', 'Vortex', 'Tide', 'Plume', 'Halo', 'Ribbon', 'Veil'],
@@ -34,7 +34,7 @@ const Options = {
   defaults() {
     // Desktop defaults: rich and calm, 30 fps untouched, 60 while the pointer is stirring.
     return { density: 2, speed: 2, glow: 2, grain: 1, fps: 1, feel: 1, shuffle: 0, palette: 0, shape: 0,
-             wake: 0, edge: 1, mural: 0, style: 0, pickedAt: 0, back: 4, backAmt: 1 };
+             wake: 0, edge: 1, mural: 0, style: 0, pickedAt: 0, back: 4, backAmt: 1, haze: 0 };
   },
 };
 
@@ -128,7 +128,7 @@ class Scene {
     this.points = new Float32Array(56); this.widths = new Float32Array(7); this.sides = new Float32Array(7);
     this.palette = new Float32Array(18); this.charge = new Float32Array(2);
     this.tilt = new Float32Array(4);
-    this.count = 0; this.glow = 0; this.grain = 1; this.phase = 0.2; this.style = 0;
+    this.count = 0; this.glow = 0; this.grain = 1; this.phase = 0.2; this.style = 0; this.hazeComp = 0; this.hazeGrain = 2; this.hazeAmt = 0.7;
     this.mBA = new Float32Array(36); this.mBC = new Float32Array(36); this.mBP = new Float32Array(36);
     this.mBcol = new Float32Array(9); this.mBsh = new Float32Array(9); this.mOrb = new Float32Array(32);
     this.mOrs = new Float32Array(8); this.mArc1 = new Float32Array(20); this.mArc2 = new Float32Array(20);
@@ -181,11 +181,13 @@ class Scene {
     this.updateShape(o, wallSeconds, now, e);
     this.updateMotion(now);
     this.style = o.style;
+    this.hazeGrain = Options.GRAIN[o.grain] * 2.2; this.hazeAmt = 0.42 + 0.30 * Options.GLOW[o.glow];
     // Finer grains cover less, so use more of them to keep the shapes full (capped for modest GPUs).
     const g = this.grain; let more = g < 1 ? Math.min(2, Math.pow(1 / g, 1.2)) : 1;
     if (this.style === 2) this.count = Math.floor(this.count * 9 / 5);
     if (this.style === 1) this.count = Math.floor(this.count * 4 / 5);
     this.count = Math.min(Math.floor(this.count * more), 900000);
+    if (this.style === 3) this.count = 0;
     this.updatePalette(o, (wallSeconds % 86400) / 3600, e);
     this.updateFlow(o, now, dt);
     this.edge = Options.EDGE[o.edge];
@@ -244,6 +246,7 @@ class Scene {
     const n = this.shapePoints.length;
     let want = o.shape, kinds = n;
     if (o.style === 2) { want = o.mural; kinds = MURALS.names.length; }
+    else if (o.style === 3) { want = o.haze; kinds = HAZES.names.length; }
     const period = Options.SHUFFLE_SECONDS[o.shuffle];
     if (period > 0) want = (want + Math.floor(Math.max(0, wall - o.pickedAt) / period)) % kinds;
     if (this.shownShape < 0 || this.snap || o.style !== this.lastStyle || (o.style === 1 && this.morphAt < 0)) this.shownShape = want;
@@ -259,6 +262,7 @@ class Scene {
       this.mBcol.set(d.slice(108, 117)); this.mBsh.set(d.slice(117, 126)); this.mOrb.set(d.slice(126, 158));
       this.mOrs.set(d.slice(158, 166)); this.mArc1.set(d.slice(166, 186)); this.mArc2.set(d.slice(186, 206)); this.mPal.set(d.slice(206, 224));
     }
+    if (o.style === 3) this.hazeComp = this.shownShape % HAZES.names.length;
     const shape = this.shownShape % n;
     if (this.swapNow) e = 1;
     const land = this.landscape, p = this.shapePoints[shape];
@@ -279,7 +283,15 @@ class Scene {
   }
   updatePalette(o, hour, e) {
     let a, b, t = 0;
-    if (o.palette === 0 && o.style === 2) a = b = this.mPal;
+    if (o.style === 3) {
+      if (o.palette === 0) a = b = HAZES.palettes[this.hazeComp | 0];
+      else {
+        const q = Options.PALETTES[o.palette - 1], h = this.hazeTmp || (this.hazeTmp = new Float32Array(18));
+        h.set(q.slice(9, 12), 0); h.set(q.slice(6, 9), 3); h.set(q.slice(0, 3), 6);
+        for (let i = 0; i < 3; i++) { h[9 + i] = q[12 + i] * 0.25; h[12 + i] = q[12 + i]; }
+        h.set(q.slice(15, 18), 15); a = b = h;
+      }
+    } else if (o.palette === 0 && o.style === 2) a = b = this.mPal;
     else if (o.palette === 0) {
       let i = 0;
       while (i < Options.HOURS.length - 2 && hour >= Options.HOURS[i + 1]) i++;
@@ -302,7 +314,7 @@ class Renderer {
     this.program = this.link(SHADERS.vert, SHADERS.frag, true);
     this.loc = this.NAMES.map((n) => gl.getUniformLocation(this.program, n));
     this.glow = this.link(SHADERS.glowVert, SHADERS.glowFrag, false);
-    this.gLoc = ['uRes', 'uPal', 'uPhase', 'uAmount', 'uBack', 'uBackAmt'].map((n) => gl.getUniformLocation(this.glow, n));
+    this.gLoc = ['uRes', 'uPal', 'uPhase', 'uAmount', 'uBack', 'uBackAmt', 'uHaze', 'uHazeGrain', 'uHazeAmt', 'uRef', 'uFinger', 'uSim', 'uSettle', 'uTilt', 'uScatter', 'uFlow'].map((n) => gl.getUniformLocation(this.glow, n));
     this.vao = gl.createVertexArray();
     this.states = [gl.createBuffer(), gl.createBuffer()];
     this.tf = gl.createTransformFeedback();
@@ -335,8 +347,23 @@ class Renderer {
     gl.bindVertexArray(this.vao);
     gl.disableVertexAttribArray(0);
     const light = s.edge * s.lightFade;
+    if (s.style === 3) {
+      // Haze: one full-screen pass of soft colour and film grain, no grains at all.
+      if (s.simulating) this.uploadFlow(s.current);
+      this.wasSim = false;
+      const G = this.gLoc;
+      gl.useProgram(this.glow);
+      gl.uniform2f(G[0], W, H); gl.uniform3fv(G[1], s.palette); gl.uniform1f(G[2], s.phase); gl.uniform1f(G[3], 0);
+      gl.uniform1f(G[4], 0); gl.uniform1f(G[5], 0);
+      gl.uniform1f(G[6], s.hazeComp + 1); gl.uniform1f(G[7], s.hazeGrain); gl.uniform1f(G[8], s.hazeAmt);
+      gl.uniform2fv(G[9], s.ref); gl.uniform4fv(G[10], s.finger); gl.uniform1i(G[11], s.simulating ? 1 : 0);
+      gl.uniform1f(G[12], s.settle); gl.uniform4fv(G[13], s.tilt); gl.uniform1f(G[14], s.scatter); gl.uniform1i(G[15], 0);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      return;
+    }
     if (light > 0 || s.back > 0) {
       gl.useProgram(this.glow);
+      gl.uniform1f(this.gLoc[6], 0);
       gl.uniform2f(this.gLoc[0], W, H); gl.uniform3fv(this.gLoc[1], s.palette); gl.uniform1f(this.gLoc[2], s.phase); gl.uniform1f(this.gLoc[3], light);
       gl.uniform1f(this.gLoc[4], s.back); gl.uniform1f(this.gLoc[5], s.backAmt);
       gl.drawArrays(gl.TRIANGLES, 0, 3);

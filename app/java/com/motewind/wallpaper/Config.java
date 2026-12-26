@@ -29,6 +29,7 @@ final class Config {
         o.palette = get(p, "palette", o.palette, Options.PALETTE_NAMES.length);
         o.shape = get(p, "shape", o.shape, Options.SHAPE_NAMES.length);
         o.mural = get(p, "mural", o.mural, Murals.COUNT);
+        o.haze = get(p, "haze", o.haze, Hazes.COUNT);
         o.edge = get(p, "edge", o.edge, Options.EDGE_NAMES.length);
         o.tilt = get(p, "tilt", o.tilt, Options.TILT.length);
         o.unlock = get(p, "unlock", o.unlock, Options.UNLOCK_NAMES.length);

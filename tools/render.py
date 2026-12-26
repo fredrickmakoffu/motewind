@@ -16,7 +16,7 @@ gvao = ctx.vertex_array(gprog, [])
 _tex = {}
 _fbo = {}
 _classes = tempfile.mkdtemp()
-subprocess.run(['javac','-nowarn','-d',_classes, *[str(ROOT/'app/java/com/motewind/wallpaper'/f) for f in ('Options.java','Flow.java','Murals.java','Scene.java')],
+subprocess.run(['javac','-nowarn','-d',_classes, *[str(ROOT/'app/java/com/motewind/wallpaper'/f) for f in ('Options.java','Flow.java','Murals.java','Hazes.java','Scene.java','ClipScript.java')],
                 str(ROOT/'tools/sim/com/motewind/wallpaper/Sim.java')], check=True, capture_output=True)
 
 class Sim:
@@ -43,6 +43,22 @@ class Sim:
         w,h = self.size
         if self.size not in _fbo: _fbo[self.size] = ctx.simple_framebuffer(self.size, components=4)
         f = _fbo[self.size]; f.use(); f.clear(0,0,0,1)
+        if self.u['uHaze'][0] > 0:
+            import numpy as np
+            gprog['uRes'].value = self.size
+            gprog['uPal'].write(struct.pack('18f', *self.u['uPal'])); gprog['uPhase'].value = self.u['uPhase'][0]
+            gprog['uAmount'].value = 0; gprog['uBack'].value = 0; gprog['uBackAmt'].value = 0
+            gprog['uHaze'].value = self.u['uHaze'][0]; gprog['uHazeGrain'].value = self.u['uHazeGrain'][0]; gprog['uHazeAmt'].value = self.u['uHazeAmt'][0]
+            gprog['uRef'].value = tuple(self.u['uRef']); gprog['uFinger'].value = tuple(self.u['uFinger'])
+            gprog['uSim'].value = int(self.u['uSim'][0]); gprog['uSettle'].value = self.u['uSettle'][0]
+            gprog['uTilt'].value = tuple(self.u['uTilt']); gprog['uScatter'].value = self.u['uScatter'][0]
+            grid = (int(self.size[0] > self.size[1]) and (80,36)) or (36,80)
+            if grid not in _tex:
+                _tex[grid] = ctx.texture(grid, 2, dtype='f2'); _tex[grid].repeat_x = _tex[grid].repeat_y = False
+            if self.u['uSim'][0]: _tex[grid].write(np.array(self.u['flow'], dtype='f2').tobytes())
+            _tex[grid].use(0); gprog['uFlow'].value = 0
+            gvao.render(moderngl.TRIANGLES, vertices=3)
+            return f.read(components=3)
         if self.u['uAmount'][0] > 0 or self.u['uBack'][0] > 0:
             gprog['uRes'].value = self.size
             gprog['uPal'].write(struct.pack('18f', *self.u['uPal'])); gprog['uPhase'].value = self.u['uPhase'][0]

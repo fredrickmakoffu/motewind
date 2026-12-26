@@ -14,9 +14,17 @@ The grain shaders in `app/assets` are shared by both. Run `python3 tools/gen_mur
 
 ## Looks
 
-Dust (seven shapes), Ink in water, and Mural: Fire, Tide, Canopy, Dusk, Bloom, Glacier, Orrery, Maasai beadwork, Baobab,
+Dust (seven shapes), Ink in water, Haze (soft fields of colour under film grain: Moss, Ember, Lagoon, Dusk, Ochre, Ash), and Mural: Fire, Tide, Canopy, Dusk, Bloom, Glacier, Orrery, Maasai beadwork, Baobab,
 Lotus, Ink circle and Folding fan. Any colour with any look, plus time-of-day colour, edge light, and touch or pointer
-physics: move to part the dust, hold to gather it.
+physics: move to part the dust, hold to gather it. Haze is painted in one full-screen shader pass in `glow.frag`, not
+drawn from grains; the pointer, tilt and wake still move it.
+
+## Make a video (Android)
+
+Open the app and tap "Make a video". It draws your current look off-screen at a fixed 60 fps straight into the phone's
+video encoder (1080p or 1440p), playing a scripted finger swipe, hold, tilt, wake or a showreel of all of them. It is not
+a screen recording, so no frames are dropped and the grain is not smeared. Share it from the share sheet or save it to
+the Gallery. The scripts live in `ClipScript.java`; `Recorder.java` does the encoding.
 
 ## Android
 

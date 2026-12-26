@@ -23,7 +23,7 @@ class Options {
     /** Seconds: inhale, hold, exhale, hold. */
     static final float[][] PACES = {{4, 0, 6, 0}, {4, 4, 4, 4}, {5, 0, 5, 0}};
     static final String[] PACE_NAMES = {"Calm (in 4, out 6)", "Box (4, 4, 4, 4)", "Even (in 5, out 5)"};
-    static final String[] STYLE_NAMES = {"Dust", "Ink in water", "Mural"};
+    static final String[] STYLE_NAMES = {"Dust", "Ink in water", "Mural", "Haze"};
     static final float[] EDGE = {0f, 0.16f, 0.26f};
     static final String[] EDGE_NAMES = {"Off", "Faint", "Soft"};
     static final String[] CHARGE_NAMES = {"While charging", "Always show battery level", "Off"};
@@ -54,5 +54,5 @@ class Options {
 
     long pickedAt = 0;
     int density = 1, speed = 2, glow = 2, grain = 1, fps = 1, feel = 1, charge = 0, shuffle = 0,
-            palette = 0, shape = 0, dream = 0, edge = 1, mural = 0, tilt = 1, unlock = 0, pace = 0, style = 0, back = 0, backAmt = 1;
+            palette = 0, shape = 0, dream = 0, edge = 1, mural = 0, tilt = 1, unlock = 0, pace = 0, style = 0, back = 0, backAmt = 1, haze = 0;
 }

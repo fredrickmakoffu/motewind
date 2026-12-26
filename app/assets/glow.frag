@@ -7,6 +7,17 @@ uniform float uPhase;
 uniform float uAmount;
 uniform float uBack;      // desktop backdrops: 0 black, 1 mist, 2 horizon, 3 aurora, 4 glow
 uniform float uBackAmt;
+// Haze: soft fields of colour under heavy film grain.
+uniform float uHaze;      // 0 = off, otherwise composition index + 1
+uniform float uHazeGrain; // grain cell, in reference pixels
+uniform float uHazeAmt;   // overall brightness
+uniform vec2  uRef;
+uniform vec4  uFinger;
+uniform int   uSim;
+uniform float uSettle;
+uniform vec4  uTilt;
+uniform float uScatter;
+uniform highp sampler2D uFlow;
 out vec4 o;
 float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233)))*43758.5453); }
 float vnoise(vec2 p){
@@ -44,9 +55,109 @@ vec3 backdrop(vec2 p, float aspect){
   }
   return c;
 }
+
+// Five soft capsules per composition: (ax, ay, bx, by) and (radius, softness, colour slot, weight).
+// Coordinates: u across the short side (-0.5..0.5), t along the long side (-1..1).
+const vec4 HL[60] = vec4[60](
+  // 0 Moss
+  vec4(-0.32,-0.95,-0.10,-0.25), vec4(0.30,0.15,0.0,0.95),  vec4(0.42,0.95,0.24,0.12), vec4(0.34,0.15,1.0,1.0),
+  vec4(0.45,-0.35,0.30,-0.75), vec4(0.20,0.20,3.0,0.55),    vec4(-0.05,0.10,0.10,0.05), vec4(0.10,0.18,2.0,0.50),
+  vec4(-0.50,0.80,-0.35,0.95), vec4(0.14,0.20,4.0,0.40),
+  // 1 Ember
+  vec4(-0.50,0.75,-0.05,0.42), vec4(0.18,0.13,0.0,1.0),     vec4(-0.05,0.42,0.12,-0.10), vec4(0.20,0.13,0.0,1.0),
+  vec4(0.12,-0.10,0.14,-0.62), vec4(0.22,0.16,0.0,0.90),    vec4(0.20,0.40,0.30,0.95), vec4(0.26,0.16,2.0,0.95),
+  vec4(0.00,0.45,0.20,0.35), vec4(0.15,0.20,1.0,0.70),
+  // 2 Lagoon
+  vec4(-0.45,-0.80,0.20,-0.15), vec4(0.19,0.15,0.0,1.0),    vec4(0.45,0.85,-0.05,0.25), vec4(0.23,0.16,1.0,1.0),
+  vec4(0.05,0.05,0.00,0.12), vec4(0.11,0.15,2.0,0.75),      vec4(-0.45,0.60,-0.20,0.90), vec4(0.12,0.20,3.0,0.55),
+  vec4(0.45,-0.70,0.30,-0.40), vec4(0.12,0.20,4.0,0.45),
+  // 3 Dusk
+  vec4(-0.40,-0.70,0.35,-0.50), vec4(0.23,0.16,0.0,1.0),    vec4(0.40,0.30,-0.30,0.55), vec4(0.23,0.17,1.0,1.0),
+  vec4(0.00,0.00,0.00,0.15), vec4(0.16,0.18,2.0,0.80),      vec4(-0.45,0.95,0.00,0.90), vec4(0.20,0.20,3.0,0.60),
+  vec4(0.45,-0.95,0.10,-0.90), vec4(0.15,0.20,4.0,0.50),
+  // 4 Ochre
+  vec4(0.00,-0.90,0.00,0.10), vec4(0.22,0.18,0.0,0.95),     vec4(0.10,0.90,0.05,0.10), vec4(0.19,0.15,1.0,1.0),
+  vec4(0.05,0.35,0.05,0.50), vec4(0.12,0.16,2.0,0.85),      vec4(-0.50,-0.20,-0.50,0.70), vec4(0.10,0.20,3.0,0.60),
+  vec4(0.50,-0.70,0.50,0.20), vec4(0.09,0.20,4.0,0.50),
+  // 5 Ash
+  vec4(-0.50,-0.90,0.45,0.10), vec4(0.16,0.14,0.0,0.90),    vec4(-0.45,0.20,0.50,0.95), vec4(0.18,0.14,2.0,0.95),
+  vec4(-0.10,-0.10,0.10,0.10), vec4(0.12,0.20,1.0,0.65),    vec4(0.50,-0.90,0.20,-0.55), vec4(0.12,0.20,3.0,0.55),
+  vec4(-0.50,0.95,-0.20,0.70), vec4(0.12,0.20,4.0,0.45));
+const vec4 HS[6] = vec4[6](vec4(0.05,0.05,0.9,0.45), vec4(0.08,0.30,-1.1,0.50), vec4(0.00,0.10,0.7,0.50),
+                           vec4(-0.05,-0.10,-0.9,0.50), vec4(0.00,0.00,0.8,0.55), vec4(0.00,0.00,-1.0,0.50));
+float sdSeg(vec2 p, vec2 a, vec2 b){ vec2 pa = p - a, ba = b - a; return length(pa - ba*clamp(dot(pa, ba)/dot(ba, ba), 0.0, 1.0)); }
+vec3 slot(int i){ return i == 0 ? uPal[0] : i == 1 ? uPal[1] : i == 2 ? uPal[2] : i == 3 ? uPal[4] : uPal[5]; }
+float hash3(vec2 p, float k){ return fract(sin(dot(p, vec2(127.1, 311.7)) + k*74.7)*43758.5453); }
+
+vec3 haze(vec2 frag){
+  float ph = 6.2831853*uPhase;
+  float asp = uRes.x/uRes.y;
+  float sc = max(uRes.x/uRef.x, uRes.y/uRef.y);
+  vec2 uv = frag/uRes; uv.y = 1.0 - uv.y;
+  vec2 at = (vec2(uv.x*uRes.x, uv.y*uRes.y) - uRes*0.5)/sc + uRef*0.5;     // reference pixels, y down
+
+  // Where the finger, the current and the tilt have pushed the colour.
+  vec2 shift = uTilt.xy*240.0*0.5 + uTilt.zw*240.0*0.5;
+  if (uSim == 1) {
+    float easeOut = 1.0 - uSettle*uSettle;
+    vec2 fl = texture(uFlow, at/uRef).xy;
+    vec2 rel = at - uFinger.xy;
+    float d = length(rel);
+    vec2 dir = d > 1.0 ? rel/d : vec2(1.0, 0.0);
+    vec2 tang = vec2(-dir.y, dir.x);
+    float near = exp(-d*d/(170.0*170.0)), wide = exp(-d*d/(320.0*320.0));
+    float soft = smoothstep(0.0, 140.0, d);                                     // no sharp crease under the fingertip
+    vec2 push = fl*0.42 + dir*soft*(uFinger.z*70.0*near - uFinger.w*95.0*wide) + tang*soft*uFinger.w*55.0*wide;
+    shift += push*easeOut;
+  }
+  float shortRef = min(uRef.x, uRef.y);
+  vec2 xy = (uv - 0.5)*vec2(asp, 1.0)/min(asp, 1.0) - shift/shortRef;        // short-side units, screen axes
+  bool wide = asp > 1.0;
+  float L = max(asp, 1.0/asp);
+  vec2 q = wide ? vec2(xy.y, xy.x) : xy;                                      // q.x across the short side, q.y along the long one
+  int c = int(clamp(floor(uHaze + 0.5) - 1.0, 0.0, 5.0));
+  float hl = L*0.5;
+  vec2 w2 = vec2(q.x, q.y);                                                    // short-side units
+  // Swirl and a slow ripple bend the whole field; the lobes then drift on closed loops.
+  vec4 sw = HS[c];
+  vec2 rc = w2 - vec2(sw.x, sw.y*hl);
+  float rr = length(rc);
+  float ang = sw.z*exp(-rr*rr/(sw.w*sw.w))*(0.8 + 0.2*sin(ph));
+  w2 = vec2(sw.x, sw.y*hl) + vec2(cos(ang)*rc.x - sin(ang)*rc.y, sin(ang)*rc.x + cos(ang)*rc.y);
+  w2 += 0.045*vec2(sin(w2.y*3.1 + ph + 1.3), cos(w2.x*5.0 - ph));
+
+  vec3 base = uPal[3]*0.30;
+  vec3 col = base;
+  for (int i = 0; i < 5; i++) {
+    vec4 g = HL[c*10 + i*2], h = HL[c*10 + i*2 + 1];
+    float fi = float(i);
+    vec2 a = vec2(g.x, g.y*hl) + 0.05*vec2(cos(ph + fi*1.7), sin(ph + fi*2.3));
+    vec2 b = vec2(g.z, g.w*hl) + 0.05*vec2(sin(ph + fi*1.1), cos(2.0*ph + fi*0.7));
+    float r = h.x*(1.0 + 0.05*sin(ph + fi));
+    float al = 1.0 - smoothstep(r - h.y, r + h.y, sdSeg(w2, a, b));
+    vec3 lc = slot(int(h.z + 0.5));
+    lc = mix(lc, uPal[2], 0.20*al*al*al);
+    col = mix(col, lc, al*h.w);
+  }
+  float vig = 1.0 - 0.55*smoothstep(0.55, 1.35, length(vec2(uv.x - 0.5, (uv.y - 0.5)*0.75))*1.6);
+  col *= vig*uHazeAmt;
+
+  // Film grain: shimmers, and is a little coloured, like the reference.
+  float cell = max(uHazeGrain*sc, 1.0);
+  vec2 g2 = floor(frag/cell);
+  float seed = floor(uPhase*120.0);
+  float n = hash3(g2, seed);
+  vec3 n3 = vec3(n, hash3(g2 + 17.0, seed), hash3(g2 + 41.0, seed));
+  vec3 grain = mix(vec3(n), n3, 0.35);
+  col *= 0.50 + 1.0*grain;
+  col += (grain - 0.5)*0.05*(uPal[3] + vec3(0.2));
+  col *= 1.0 - smoothstep(0.0, 1.0, uScatter);
+  return max(col, vec3(0.0));
+}
 void main(){
   vec2 p = gl_FragCoord.xy/uRes;
   p.y = 1.0 - p.y;
+  if (uHaze > 0.5) { o = vec4(haze(gl_FragCoord.xy), 0.0); return; }
   float diag = length(uRes);
   vec2 a = (p - vec2(-0.12, 1.05))*uRes/diag;
   vec2 b = (p - vec2(1.12, 0.05))*uRes/diag;

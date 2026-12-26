@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="com.motewind.wallpaper" android:versionCode="14" android:versionName="14.0">
+    package="com.motewind.wallpaper" android:versionCode="15" android:versionName="15.0">
   <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34"/>
   <uses-feature android:glEsVersion="0x00030000" android:required="true"/>
   <uses-feature android:name="android.software.live_wallpaper" android:required="true"/>
@@ -14,6 +14,11 @@
     </activity>
     <activity android:name=".PlayActivity" android:exported="false"
         android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen"/>
+    <activity android:name=".ClipActivity" android:exported="false"
+        android:screenOrientation="portrait"
+        android:theme="@android:style/Theme.Material.NoActionBar"/>
+    <provider android:name=".ClipProvider" android:authorities="com.motewind.wallpaper.clips"
+        android:exported="false" android:grantUriPermissions="true"/>
     <service android:name=".DustDreamService" android:exported="true" android:label="Motewind"
         android:permission="android.permission.BIND_DREAM_SERVICE">
       <intent-filter>

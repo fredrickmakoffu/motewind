@@ -25,6 +25,9 @@ final class Scene {
     private int loadedMural = -1, lastStyle = -1;
     // Entry and exit: 1 = dissolved into the dark, 0 = formed. Wake, unlock and shape changes all use it.
     float scatter, breath, lightFade = 1f, edge, back, backAmt;
+    int hazeComp;
+    float hazeGrain, hazeAmt;
+    private final float[] hazeTmp = new float[18];
     private static final double WAKE = 2.8, MORPH_OUT = 0.9, MORPH_IN = 2.2;
     private double wakeAt = -100, unlockAt = -100, breathStart = -1, morphAt = -1;
     private int shownShape = -1;
@@ -226,9 +229,12 @@ final class Scene {
         style = o.style;
         if (style == 2) count = count * 9 / 5;      // solid fill needs more grains
         if (style == 1) count = count * 4 / 5;      // ink grains are larger, so fewer
+        hazeGrain = Options.GRAIN[o.grain] * 1.8f;  // Haze is painted, not drawn from grains: this is its film grain
+        hazeAmt = 0.42f + 0.30f * Options.GLOW[o.glow];
         if (grain < 1f) {                            // finer grains cover less: use more, within what a phone can draw
             count = Math.min(600000, (int) (count * Math.min(2.0, Math.pow(1.0 / grain, 1.2))));
         }
+        if (style == 3) count = 0;
         updatePalette(o, (wall % 86400L) / 3600f, ease);
 
         float want = o.charge == 1 || (o.charge == 0 && charging) ? 1f : 0f;
@@ -302,6 +308,9 @@ final class Scene {
         if (o.style == 2) {
             want = o.mural;
             kinds = Murals.COUNT;
+        } else if (o.style == 3) {
+            want = o.haze;
+            kinds = Hazes.COUNT;
         }
         int period = Options.SHUFFLE_SECONDS[o.shuffle];
         if (period > 0) want = (int) ((want + Math.max(0L, wall - o.pickedAt) / period) % kinds);   // counts from the moment you chose
@@ -328,6 +337,7 @@ final class Scene {
             System.arraycopy(d, 186, mArc2, 0, 20);
             System.arraycopy(d, 206, mPal, 0, 18);
         }
+        if (o.style == 3) hazeComp = shownShape % Hazes.COUNT;
         int shape = shownShape % n;
         if (swapNow) ease = 1f;
         boolean landscape = width > height;
@@ -355,7 +365,22 @@ final class Scene {
     private void updatePalette(Options o, float hour, float ease) {
         float[] a, b;
         float t = 0f;
-        if (o.palette == 0 && o.style == 2) {
+        if (o.style == 3) {
+            if (o.palette == 0) {
+                a = b = Hazes.PAL[hazeComp];
+            } else {
+                float[] q = Options.PALETTES[o.palette - 1];
+                System.arraycopy(q, 3 * 3, hazeTmp, 0, 3);          // main: the deep orange slot
+                System.arraycopy(q, 2 * 3, hazeTmp, 3, 3);          // second: amber
+                System.arraycopy(q, 0, hazeTmp, 6, 3);              // highlight: ivory
+                for (int i = 0; i < 3; i++) {
+                    hazeTmp[9 + i] = q[12 + i] * 0.25f;             // dark base
+                    hazeTmp[12 + i] = q[12 + i];                    // mid: bronze
+                }
+                System.arraycopy(q, 15, hazeTmp, 15, 3);            // accent: teal
+                a = b = hazeTmp;
+            }
+        } else if (o.palette == 0 && o.style == 2) {
             a = b = mPal;
         } else if (o.palette == 0) {
             int i = 0;
