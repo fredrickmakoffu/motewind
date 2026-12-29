@@ -11,6 +11,7 @@ const Options = {
   FEEL: [0, 0.65, 1.0, 1.5], FEEL_NAMES: ['Off', 'Subtle', 'Medium', 'Strong'],
   STYLE_NAMES: ['Dust', 'Ink in water', 'Mural', 'Haze', 'Koi pond'],
   POND_NAMES: ['Follows the clock', 'Warm day', 'Night'],
+  POND_KIND_NAMES: ['Open pond', 'Yin and yang'],
   EDGE: [0, 0.16, 0.26], EDGE_NAMES: ['Off', 'Faint', 'Soft'],
   SHUFFLE_SECONDS: [0, 600, 3600, 86400], SHUFFLE_NAMES: ['Off', 'Every 10 minutes', 'Every hour', 'Every day'],
   SHAPE_NAMES: ['Sweep', 'Vortex', 'Tide', 'Plume', 'Halo', 'Ribbon', 'Veil'],
@@ -35,7 +36,7 @@ const Options = {
   defaults() {
     // Desktop defaults: rich and calm, 30 fps untouched, 60 while the pointer is stirring.
     return { density: 2, speed: 2, glow: 2, grain: 1, fps: 1, feel: 1, shuffle: 0, palette: 0, shape: 0,
-             wake: 0, edge: 1, mural: 0, style: 0, pickedAt: 0, back: 4, backAmt: 1, haze: 0, pond: 0 };
+             wake: 0, edge: 1, mural: 0, style: 0, pickedAt: 0, back: 4, backAmt: 1, haze: 0, pond: 0, pondKind: 0 };
   },
 };
 
@@ -190,7 +191,7 @@ class Scene {
     if (o.style === 4) {
       // The pond paints itself; none of the grain uniforms are used.
       this.style = 4; this.count = 0; this.simulating = false;
-      this.pond.update(dt * Options.SPEED[o.speed], (wallSeconds % 86400) / 3600, o.pond);
+      this.pond.update(dt * Options.SPEED[o.speed], (wallSeconds % 86400) / 3600, o.pond, o.pondKind === 1);
       return;
     }
     this.count = Options.DENSITY[o.density]; this.glow = Options.GLOW[o.glow]; this.grain = Options.GRAIN[o.grain];

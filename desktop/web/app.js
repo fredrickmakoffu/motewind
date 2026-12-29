@@ -4,7 +4,7 @@
   const params = new URLSearchParams(location.search);
   const KEY = 'motewind-desktop';
   const LIMITS = { density: 3, speed: 3, glow: 3, grain: 3, fps: 2, feel: 3, shuffle: 3, palette: 10,
-                   shape: 6, wake: 1, edge: 2, back: 4, backAmt: 2, mural: MURALS.names.length - 1, haze: HAZES.names.length - 1, style: 4, pond: 2 };
+                   shape: 6, wake: 1, edge: 2, back: 4, backAmt: 2, mural: MURALS.names.length - 1, haze: HAZES.names.length - 1, style: 4, pond: 2, pondKind: 1 };
   const wallNow = () => Math.floor((Date.now() - new Date().getTimezoneOffset() * 60000) / 1000);
   const cleanOptions = (raw) => {
     const out = {};
@@ -123,7 +123,7 @@
     if (o.style === 2) panel.appendChild(select('Mural', 'mural', MURALS.names, [['Scenes', 0, 7], ['Objects', 7, MURALS.names.length]]));
     if (o.style === 3) panel.appendChild(select('Composition', 'haze', HAZES.names));
     if (o.style === 0) panel.appendChild(select('Shape', 'shape', Options.SHAPE_NAMES));
-    if (o.style === 4) panel.appendChild(select('Light', 'pond', Options.POND_NAMES));
+    if (o.style === 4) panel.append(select('Pond', 'pondKind', Options.POND_KIND_NAMES), select('Light', 'pond', Options.POND_NAMES));
     else {
       panel.appendChild(select('Colour', 'palette', Options.PALETTE_NAMES));
       panel.appendChild(select('Grain', 'grain', Options.GRAIN_NAMES));

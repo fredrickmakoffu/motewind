@@ -235,7 +235,7 @@ final class Scene {
             count = 0;
             simulating = false;
             down = false;
-            pond.update(dt * Options.SPEED[o.speed], (wall % 86400) / 3600f, o.pond);
+            pond.update(dt * Options.SPEED[o.speed], (wall % 86400) / 3600f, o.pond, o.pondKind == 1);
             return;
         }
         count = Options.DENSITY[o.density];

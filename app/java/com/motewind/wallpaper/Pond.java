@@ -19,6 +19,8 @@ final class Pond {
     private byte[] shp;
     private float t, acc, night, nextDrip = 4f;
     private float tr = 1f, tg = 1f, tb = 1f;   // tint of whatever is being painted
+    private boolean duo;                       // yin and yang: two koi circling in a round pool
+    private float poolX, poolY, poolR, spin, boost, sink, nextSink, sinkUntil;
     private int pw, ph;
     private float dens;
     private final Random rnd = new Random(7);
@@ -88,6 +90,7 @@ final class Pond {
         rnd.setSeed(7);
         fish.clear(); pads.clear(); strands.clear(); lotuses.clear(); petals.clear(); flies.clear();
         bubbles.clear(); queue.clear(); food = false;
+        if (duo) { layoutDuo(); return; }
         float u = unit, W = cols, R = rows;
         boolean wide = cols > rows;
         // Plants hug the corners and edges so the middle stays open water.
@@ -191,6 +194,7 @@ final class Pond {
         splash(x, y, 4.5f, 2.2f);
         later(.28f, x, y, 3.5f, 1.3f, null);
         later(.6f, x, y, 3f, .7f, null);
+        if (duo) { boost = 1; return; }
         food = true; foodX = x; foodY = y; foodAt = t;
         for (Fish f : fish) f.called = false;
         for (int k = 0; k < Math.min(3, fish.size()); k++) {
@@ -219,11 +223,18 @@ final class Pond {
     // ---- one frame
 
     /** hour is local time of day; look is 0 by the clock, 1 warm day, 2 night. */
-    void update(float dt, float hour, int look) {
+    void update(float dt, float hour, int look, boolean yinYang) {
         if (cols == 0) return;
+        if (yinYang != duo) {
+            duo = yinYang;
+            java.util.Arrays.fill(hA, 0);
+            java.util.Arrays.fill(hB, 0);
+            layout();
+        }
         t += dt;
         float byClock = hour >= 12 ? clamp(hour - 17.75f, 0, 1) : 1 - clamp(hour - 5.75f, 0, 1);
         night = look == 1 ? 0 : look == 2 ? 1 : byClock;
+        if (duo) { updateDuo(dt); return; }
         if (food && t - foodAt > 7) {
             food = false;
             for (Fish f : fish) if (f.called) { f.way = false; f.called = false; }
@@ -355,6 +366,7 @@ final class Pond {
             for (int x = 1; x < C - 1; x++) {
                 int i = y * C + x, edge = Math.min(Math.min(x, y), Math.min(C - 1 - x, rows - 1 - y));
                 float v = ((hA[i - 1] + hA[i + 1] + hA[i - C] + hA[i + C]) * .5f - hB[i]) * (edge < 8 ? .9f + edge * .011f : .982f);
+                if (duo && len(x - poolX, y - poolY) > poolR) v = 0;   // the stone rim
                 hB[i] = Math.abs(v) < 1e-4f ? 0 : v;
             }
         }
@@ -492,11 +504,17 @@ final class Pond {
         return COAT[blot > 1.2f ? 4 : 5];
     }
 
+    private static final float[] INK = {24, 30, 36}, PEARL = {244, 242, 228};
+
+    private static float[] fin(int kind, float r, float g, float b) {
+        return kind == 3 ? new float[] {222, 226, 214} : kind == 4 ? new float[] {38, 48, 56} : new float[] {r, g, b};
+    }
+
     private void koi(final Fish f) {
         float ease = f.e * f.e * (3 - 2 * f.e);
         final float depth = f.depth + (.86f - f.depth) * ease, a = 1 - depth, size = 1 - ease * .2f;
         float sh = unit * .05f * (1 - depth);
-        spine(f);
+        if (duo) arc(f); else spine(f);
         for (int n = 0; n <= N; n += 2) {
             disc(sx[n] + sh, sy[n] + sh * 1.4f, f.w * size * prof(n / (float) N) * .9f, new Brush() {
                 @Override void at(int x, int y, float dx, float dy) {
@@ -512,15 +530,19 @@ final class Pond {
                 float out = f.w * size * (.8f + q * 1.15f), back = f.w * size * q * (1 + flap);
                 disc(sx[8] - ty[8] * side * out - tx[8] * back, sy[8] + tx[8] * side * out - ty[8] * back,
                         f.w * .34f * (1 - q * .6f), new Brush() {
-                    @Override void at(int x, int y, float dx, float dy) { put(x, y, 246, 206, 156, .55f * a, mark); }
+                    @Override void at(int x, int y, float dx, float dy) {
+                        float[] c = fin(f.kind, 246, 206, 156);
+                        put(x, y, c[0], c[1], c[2], (f.kind == 4 ? .8f : .55f) * a, mark);
+                    }
                 });
             }
         }
         for (int n = N - 2; n <= N + 8; n++) {                 // tail
             float q = (n - N + 2) / 10f, half = f.w * size * (.2f + q * 1.15f);
-            for (float l = -half; l <= half; l += .7f) {
+            for (float l = -half; l <= half; l += duo ? .4f : .7f) {
                 if (q > .7f && Math.abs(l) < half * (q - .7f) * 2.2f) continue;
-                put(sx[n] - ty[n] * l + .5f, sy[n] + tx[n] * l + .5f, 240, 190, 140, (.75f - q * .25f) * a, l < 0 ? SL : BS);
+                float[] c = fin(f.kind, 240, 190, 140);
+                put(sx[n] - ty[n] * l + .5f, sy[n] + tx[n] * l + .5f, c[0], c[1], c[2], (duo ? .95f - q * .25f : .75f - q * .25f) * a, duo ? DOT : l < 0 ? SL : BS);
             }
         }
         for (int n = N; n >= 0; n--) {
@@ -528,14 +550,17 @@ final class Pond {
             disc(sx[n], sy[n], w, new Brush() {
                 @Override void at(int x, int y, float dx, float dy) {
                     float l = (-dx * ny + dy * nx) / w;
-                    float[] c = coat(f.kind, s, l);
+                    float[] c = f.kind < 3 ? coat(f.kind, s, l)
+                            // one round spot of the other colour behind the head
+                            : (len((s - .24f) * f.len, l * w) < f.w * .55f) == (f.kind == 3) ? INK : PEARL;
                     float lum = 1.13f - Math.abs(l) * .38f + (Math.abs(l + .15f) < .18f ? .1f : 0);
                     put(x, y, c[0] * lum, c[1] * lum, c[2] * lum, a, DOT);
                 }
             });
         }
         for (int side = -1; side <= 1; side += 2) {
-            put(sx[3] - ty[3] * side * f.w * size * .55f + .5f, sy[3] + tx[3] * side * f.w * size * .55f + .5f, 28, 30, 20, a, DOT);
+            float eye = f.kind == 4 ? 190 : 28;
+            put(sx[3] - ty[3] * side * f.w * size * .55f + .5f, sy[3] + tx[3] * side * f.w * size * .55f + .5f, eye, eye, f.kind == 4 ? 170 : 20, a, DOT);
         }
     }
 
@@ -647,6 +672,163 @@ final class Pond {
                 @Override void at(int x, int y, float dx, float dy) {
                     float d = len(dx, dy);
                     put(x, y, 232, 255, 130, glow * (d < .8f ? 1 : .22f), DOT);
+                }
+            });
+        }
+    }
+
+    // ---- yin and yang
+
+    private void layoutDuo() {
+        float u = unit;
+        boolean wide = cols > rows;
+        poolX = cols * .5f;
+        poolY = rows * (wide ? .5f : .53f);
+        poolR = u * (wide ? .42f : .45f);
+        for (int kind = 3; kind <= 4; kind++) {
+            Fish f = new Fish();
+            f.kind = kind;
+            f.len = poolR * 1.28f;
+            f.w = poolR * .15f;
+            fish.add(f);
+        }
+        // lilies only outside the pool, in the far corners
+        float W = cols, R = rows;
+        addPad(W - .08f * u, .1f * u, .13f, 2.4f);
+        addPad(W - .28f * u, .04f * u, .08f, .9f);
+        addPad(.07f * u, R - .12f * u, .14f, 5.6f);
+        addPad(.27f * u, R - .04f * u, .085f, 3.4f);
+        lotuses.add(new float[] {W - .12f * u, .17f * u, .075f * u});
+        lotuses.add(new float[] {.13f * u, R - .19f * u, .065f * u});
+        for (int i = 0; i < Math.round(cols * rows / 2600f); i++) {
+            Bit p = new Bit();
+            p.x = rand(0, W); p.y = rand(0, R); p.a = rand(0, 7); p.s = rand(-.5f, .5f);
+            petals.add(p);
+        }
+        for (int i = 0; i < Math.round(cols * rows / 1400f); i++) {
+            Bit p = new Bit();
+            p.x = rand(0, W); p.y = rand(0, R); p.a = rand(0, 7); p.s = rand(.6f, 1.4f);
+            flies.add(p);
+        }
+        spin = 0; boost = 0; sink = 0; sinkUntil = 0; nextSink = t + 9;
+    }
+
+    /** The spine of a koi bent along its circle; the tail trails behind the head. */
+    private void arc(Fish f) {
+        float orbit = poolR * (.54f + .025f * sin(t * .4f));
+        float head = spin + (f.kind == 4 ? (float) Math.PI : 0);
+        for (int n = 0; n < N + 10; n++) {
+            float s = n / (float) N, an = head - s * f.len / orbit;
+            float r = orbit * (1 + .1f * s * s) + sin(f.ph - s * 5) * f.w * (.04f + .45f * s * s);
+            sx[n] = poolX + cos(an) * r;
+            sy[n] = poolY + sin(an) * r;
+            tx[n] = -sin(an);
+            ty[n] = cos(an);
+        }
+    }
+
+    private void updateDuo(float dt) {
+        boost = Math.max(0, boost - dt * .25f);
+        float turn = dt * (.24f + .3f * boost);            // one circle in about 26 seconds
+        spin += turn;
+        for (Fish f : fish) f.ph += dt * (2.2f + 3 * boost);
+        for (Iterator<Drop> it = queue.iterator(); it.hasNext(); ) {
+            Drop q = it.next();
+            if (t < q.at) continue;
+            splash(q.x, q.y, q.rad, q.amp);
+            it.remove();
+        }
+        // now and then both sink together and rise again, keeping the balance
+        if (t > nextSink) {
+            sinkUntil = t + 4.5f;
+            nextSink = sinkUntil + rand(14, 24);
+        }
+        boolean under = t < sinkUntil && boost <= 0;
+        for (Fish f : fish) {
+            arc(f);
+            f.x = sx[4]; f.y = sy[4];
+            if (under != f.under) {
+                f.under = under;
+                puff(f.x, f.y, 8);
+                if (!under) later(.8f, f.x, f.y, 4, .9f, null);
+            }
+        }
+        sink += clamp((under ? .62f : 0) - sink, -dt * .45f, dt * .45f);
+        for (Fish f : fish) f.e = sink;
+        if (t > nextDrip) {
+            float an = rand(0, 6.28f), r = poolR * rand(0, .85f);
+            splash(poolX + cos(an) * r, poolY + sin(an) * r, 2.5f, rand(.4f, .8f));
+            nextDrip = t + rand(4, 9);
+        }
+        for (acc = Math.min(acc + dt, .1f); acc >= 1 / 31f; acc -= 1 / 31f) ripple();
+        pool();
+        for (Fish f : fish) koi(f);
+        refract();
+        tint(.45f, .6f, .85f, 1f);
+        fizz(dt);
+        rim();
+        tint(.34f, .52f, .7f, 1f);
+        for (Pad p : pads) pad(p);
+        tint(.5f, .5f, .85f, 1f);
+        for (float[] l : lotuses) lotus(l[0], l[1], l[2]);
+        drift(dt);
+        fireflies(dt);
+        pack();
+    }
+
+    /** Moss around the pool; inside it, pale and deep water turning with the koi. */
+    private void pool() {
+        float phi = spin - .24f * poolR * 1.28f / (poolR * .54f) - (float) Math.PI / 2;
+        float cp = cos(phi), sp = sin(phi);
+        float lr = 168 - 92 * night, lg = 200 - 82 * night, lb = 138 + 20 * night;
+        float dr = 16 - 10 * night, dg = 58 - 42 * night, db = 52 - 18 * night;
+        for (int y = 0; y < rows; y++) {
+            for (int x = 0; x < cols; x++) {
+                int i = y * cols + x, k = i * 3, n = (x * 374761 + y * 668265) % 97;
+                float dx = x - poolX, dy = y - poolY;
+                if (dx * dx + dy * dy > poolR * poolR) {
+                    float m = 1 + .22f * sin(x * .09f + 2 * sin(y * .06f)) * sin(y * .11f - x * .03f) + (n % 7 == 0 ? .25f : 0);
+                    buf[k] = (38 - 28 * night) * m;
+                    buf[k + 1] = (72 - 46 * night) * m;
+                    buf[k + 2] = (40 - 10 * night) * m;
+                    shp[i] = (byte) (n % 3 == 0 ? SL : n % 3 == 1 ? BS : V);
+                    continue;
+                }
+                float wx = dx + 1.6f * sin(dy * .13f + t * .8f), wy = dy + 1.6f * sin(dx * .11f - t * .7f);
+                float px = (wx * cp + wy * sp) / poolR, py = (-wx * sp + wy * cp) / poolR;
+                // signed distance into the deep half of the classic divided circle
+                float up = .5f - len(px, py - .5f), lo = .5f - len(px, py + .5f);
+                float in = up > 0 ? up : lo > 0 ? -lo : px;
+                float deep = clamp(.5f + in * poolR * .35f, 0, 1);
+                float w1 = sin(x * .13f + y * .17f + t * .8f + 2 * sin(y * .05f + t * .3f));
+                float w2 = sin(x * .15f - y * .09f - t * .6f + 1.7f * sin(x * .06f - t * .2f));
+                float c = Math.max(0, 1 - Math.abs(w1 + w2) * 1.8f);
+                c *= c * (26 - 12 * deep);
+                float edge = 1 - .28f * (float) Math.pow(len(dx, dy) / poolR, 6);
+                buf[k] = (lr + (dr - lr) * deep + c) * edge;
+                buf[k + 1] = (lg + (dg - lg) * deep + c) * edge;
+                buf[k + 2] = (lb + (db - lb) * deep + c * .8f) * edge;
+                shp[i] = (byte) (deep < .5f ? DOT : n % 11 == 0 ? (w1 > 0 ? SL : V) : H);
+            }
+        }
+    }
+
+    /** A ring of rounded stones. */
+    private void rim() {
+        tint(.4f, .5f, .75f, 1f);
+        float size = poolR * .07f;
+        int count = Math.round((float) (2 * Math.PI * poolR / (size * 1.75f)));
+        for (int i = 0; i < count; i++) {
+            float an = i / (float) count * 6.2832f;
+            final float r = size * (.85f + .3f * ((i * 37) % 10) / 10f), tone = 112 + (i * 53) % 46;
+            float cx = poolX + cos(an) * (poolR + size * .6f), cy = poolY + sin(an) * (poolR + size * .6f);
+            disc(cx + 2, cy + 3, r, new Brush() {
+                @Override void at(int x, int y, float dx, float dy) { shade(x, y, .65f); }
+            });
+            disc(cx, cy, r, new Brush() {
+                @Override void at(int x, int y, float dx, float dy) {
+                    float l = 1.12f - (dx + dy) / r * .26f;
+                    put(x, y, tone * l, (tone + 8) * l, (tone - 14) * l, 1, DOT);
                 }
             });
         }

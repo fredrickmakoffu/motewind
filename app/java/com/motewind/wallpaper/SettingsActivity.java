@@ -76,6 +76,8 @@ public class SettingsActivity extends Activity {
         label("Style");
         chips("style", Options.STYLE_NAMES, o.style);
         if (o.style == 4) {
+            label("Pond");
+            chips("pondKind", Options.POND_KIND_NAMES, o.pondKind);
             label("Light");
             chips("pond", Options.POND_NAMES, o.pond);
         } else {
