@@ -8,6 +8,7 @@ data = {
     'frag': (a / 'particles.frag').read_text(),
     'glowVert': (a / 'glow.vert').read_text(),
     'glowFrag': (a / 'glow.frag').read_text(),
+    'pondFrag': (a / 'pond.frag').read_text(),
 }
 shapes = json.loads((a / 'shapes.json').read_text())
 hz = (root / 'app' / 'java' / 'com' / 'motewind' / 'wallpaper' / 'Hazes.java').read_text()

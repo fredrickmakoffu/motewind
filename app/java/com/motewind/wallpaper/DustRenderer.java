@@ -28,6 +28,11 @@ final class DustRenderer {
     private boolean wasSimulating;
     private java.nio.FloatBuffer flowData;
     Scene scene;
+    // the koi pond: one texel per cell, drawn by pond.frag
+    private int pondProgram, pondRes, pondCell, pondW, pondH;
+    private final int[] pondTex = new int[1];
+    private java.nio.ByteBuffer pondData;
+    private float density = 1f;
 
     boolean init(Context c) {
         int vs = compile(GLES30.GL_VERTEX_SHADER, read(c, "particles.vert"));
@@ -69,6 +74,23 @@ final class DustRenderer {
         glowTilt = GLES30.glGetUniformLocation(glowProgram, "uTilt");
         glowScatter = GLES30.glGetUniformLocation(glowProgram, "uScatter");
         glowFlow = GLES30.glGetUniformLocation(glowProgram, "uFlow");
+        pondProgram = GLES30.glCreateProgram();
+        GLES30.glAttachShader(pondProgram, compile(GLES30.GL_VERTEX_SHADER, read(c, "glow.vert")));
+        GLES30.glAttachShader(pondProgram, compile(GLES30.GL_FRAGMENT_SHADER, read(c, "pond.frag")));
+        GLES30.glLinkProgram(pondProgram);
+        GLES30.glGetProgramiv(pondProgram, GLES30.GL_LINK_STATUS, ok, 0);
+        if (ok[0] == 0) {
+            Log.e("Motewind", "link pond: " + GLES30.glGetProgramInfoLog(pondProgram));
+            return false;
+        }
+        pondRes = GLES30.glGetUniformLocation(pondProgram, "uRes");
+        pondCell = GLES30.glGetUniformLocation(pondProgram, "uCell");
+        GLES30.glGenTextures(1, pondTex, 0);
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, pondTex[0]);
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_NEAREST);
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_NEAREST);
+        pondW = pondH = 0;
+        density = c.getResources().getDisplayMetrics().density;
         int[] a = new int[1];
         GLES30.glGenVertexArrays(1, a, 0);
         vao = a[0];
@@ -90,6 +112,7 @@ final class DustRenderer {
         width = Math.max(1, w);
         height = Math.max(1, h);
         scene.resize(width, height);
+        scene.pond.resize(width, height, density);
     }
 
     void draw() {
@@ -101,6 +124,10 @@ final class DustRenderer {
         GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA);
         GLES30.glBindVertexArray(vao);
         GLES30.glDisableVertexAttribArray(0);
+        if (s.style == 4) {
+            drawPond(s.pond);
+            return;
+        }
         float light = s.edge * s.lightFade;
         if (s.style == 3) {
             // Haze: one full-screen pass of soft colour and film grain, no grains at all.
@@ -190,6 +217,33 @@ final class DustRenderer {
         GLES30.glEndTransformFeedback();
         GLES30.glBindBufferBase(GLES30.GL_TRANSFORM_FEEDBACK_BUFFER, 0, 0);
         front = 1 - front;
+    }
+
+    private void drawPond(Pond p) {
+        p.resize(width, height, density);
+        if (p.pixels.length == 0) return;
+        if (pondData == null || pondData.capacity() != p.pixels.length) {
+            pondData = java.nio.ByteBuffer.allocateDirect(p.pixels.length).order(java.nio.ByteOrder.nativeOrder());
+        }
+        pondData.clear();
+        pondData.put(p.pixels);
+        pondData.flip();
+        GLES30.glDisable(GLES30.GL_BLEND);
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, pondTex[0]);
+        if (pondW != p.cols || pondH != p.rows) {
+            pondW = p.cols;
+            pondH = p.rows;
+            GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA8, pondW, pondH, 0,
+                    GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, pondData);
+        } else {
+            GLES30.glTexSubImage2D(GLES30.GL_TEXTURE_2D, 0, 0, 0, pondW, pondH,
+                    GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, pondData);
+        }
+        GLES30.glUseProgram(pondProgram);
+        GLES30.glUniform2f(pondRes, width, height);
+        GLES30.glUniform1f(pondCell, p.cell);
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3);
     }
 
     /** Every grain starts at home and at rest. */

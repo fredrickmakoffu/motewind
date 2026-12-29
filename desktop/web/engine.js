@@ -9,7 +9,8 @@ const Options = {
   GRAIN: [0.45, 0.65, 1.0, 1.4], GRAIN_NAMES: ['Finest', 'Fine', 'Standard', 'Textured'],
   FPS: [24, 30, 60], FPS_NAMES: ['24 fps', '30 fps', '60 fps'],
   FEEL: [0, 0.65, 1.0, 1.5], FEEL_NAMES: ['Off', 'Subtle', 'Medium', 'Strong'],
-  STYLE_NAMES: ['Dust', 'Ink in water', 'Mural', 'Haze'],
+  STYLE_NAMES: ['Dust', 'Ink in water', 'Mural', 'Haze', 'Koi pond'],
+  POND_NAMES: ['Follows the clock', 'Warm day', 'Night'],
   EDGE: [0, 0.16, 0.26], EDGE_NAMES: ['Off', 'Faint', 'Soft'],
   SHUFFLE_SECONDS: [0, 600, 3600, 86400], SHUFFLE_NAMES: ['Off', 'Every 10 minutes', 'Every hour', 'Every day'],
   SHAPE_NAMES: ['Sweep', 'Vortex', 'Tide', 'Plume', 'Halo', 'Ribbon', 'Veil'],
@@ -34,7 +35,7 @@ const Options = {
   defaults() {
     // Desktop defaults: rich and calm, 30 fps untouched, 60 while the pointer is stirring.
     return { density: 2, speed: 2, glow: 2, grain: 1, fps: 1, feel: 1, shuffle: 0, palette: 0, shape: 0,
-             wake: 0, edge: 1, mural: 0, style: 0, pickedAt: 0, back: 4, backAmt: 1, haze: 0 };
+             wake: 0, edge: 1, mural: 0, style: 0, pickedAt: 0, back: 4, backAmt: 1, haze: 0, pond: 0 };
   },
 };
 
@@ -143,6 +144,7 @@ class Scene {
     this.phaseAcc = 0.2; this.width = 2400; this.height = 1080; this.snap = true;
     this.down = false; this.fingerX = 0; this.fingerY = 0; this.downAt = 0; this.allowGather = true;
     this.options = Options.defaults();
+    this.pond = new Pond();
     this.shapePoints = SHAPES.map((s) => { const a = new Float32Array(56); s.points.forEach((q, i) => { a[i * 2] = q[0]; a[i * 2 + 1] = q[1]; }); return a; });
     this.shapeWidths = SHAPES.map((s) => Float32Array.from(s.widths));
     this.resize(1920, 1080);
@@ -158,23 +160,39 @@ class Scene {
   refX(px) { const s = Math.max(this.width / this.ref[0], this.height / this.ref[1]); return (px - this.width / 2) / s + this.ref[0] / 2; }
   refY(py) { const s = Math.max(this.width / this.ref[0], this.height / this.ref[1]); return (py - this.height / 2) / s + this.ref[1] / 2; }
   touchDown(px, py, now, gather) {
+    if (this.options.style === 4) {
+      this.down = true;
+      if (this.options.feel > 0) this.pond.down(px, py, gather);
+      return;
+    }
     this.down = true; this.allowGather = gather; this.fingerX = this.refX(px); this.fingerY = this.refY(py);
     this.downAt = now; this.prevX = this.fingerX; this.prevY = this.fingerY; this.prevT = now; this.speed = 0; this.pathCount = 0;
   }
   touchMove(px, py, now) {
     if (!this.down) return;
+    if (this.options.style === 4) { this.pond.move(px, py); return; }
     this.fingerX = this.refX(px); this.fingerY = this.refY(py);
     if (this.pathCount < 64) {
       const k = this.pathCount * 3;
       this.path[k] = this.fingerX; this.path[k + 1] = this.fingerY; this.path[k + 2] = now - this.downAt; this.pathCount++;
     }
   }
-  touchUp() { this.down = false; }
-  wake(now) { if (this.options.wake === 0) this.wakeAt = now; }
+  touchUp() { this.down = false; this.pond.up(); }
+  wake(now) {
+    if (this.options.wake !== 0) return;
+    this.wakeAt = now;
+    if (this.options.style === 4) this.pond.greet();
+  }
   touching() { return this.simulating || this.down; }
 
   update(now, dt, wallSeconds) {
     const o = this.options;
+    if (o.style === 4) {
+      // The pond paints itself; none of the grain uniforms are used.
+      this.style = 4; this.count = 0; this.simulating = false;
+      this.pond.update(dt * Options.SPEED[o.speed], (wallSeconds % 86400) / 3600, o.pond);
+      return;
+    }
     this.count = Options.DENSITY[o.density]; this.glow = Options.GLOW[o.glow]; this.grain = Options.GRAIN[o.grain];
     this.phaseAcc = (this.phaseAcc + dt * Options.SPEED[o.speed] / 15) % 1; this.phase = this.phaseAcc;
     const e = this.snap ? 1 : 1 - Math.exp(-dt * 1.1);
@@ -339,6 +357,33 @@ class Renderer {
     return p;
   }
   resize(w, h) { this.width = Math.max(1, w); this.height = Math.max(1, h); }
+  drawPond(p) {
+    const gl = this.gl;
+    if (!this.pondProgram) {
+      this.pondProgram = this.link(SHADERS.glowVert, SHADERS.pondFrag);
+      this.pondRes = gl.getUniformLocation(this.pondProgram, 'uRes');
+      this.pondCell = gl.getUniformLocation(this.pondProgram, 'uCell');
+      this.pondTex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, this.pondTex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      this.pondW = this.pondH = 0;
+    }
+    if (!p.cols) return;
+    gl.disable(gl.BLEND);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.pondTex);
+    if (this.pondW !== p.cols || this.pondH !== p.rows) {
+      this.pondW = p.cols; this.pondH = p.rows;
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, p.cols, p.rows, 0, gl.RGBA, gl.UNSIGNED_BYTE, p.pixels);
+    } else {
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, p.cols, p.rows, gl.RGBA, gl.UNSIGNED_BYTE, p.pixels);
+    }
+    gl.useProgram(this.pondProgram);
+    gl.uniform2f(this.pondRes, this.width, this.height);
+    gl.uniform1f(this.pondCell, p.cell);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
   draw(s) {
     const gl = this.gl, L = this.loc, W = this.width, H = this.height;
     gl.viewport(0, 0, W, H);
@@ -346,6 +391,7 @@ class Renderer {
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.bindVertexArray(this.vao);
     gl.disableVertexAttribArray(0);
+    if (s.style === 4) { this.drawPond(s.pond); return; }
     const light = s.edge * s.lightFade;
     if (s.style === 3) {
       // Haze: one full-screen pass of soft colour and film grain, no grains at all.

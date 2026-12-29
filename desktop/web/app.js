@@ -4,7 +4,7 @@
   const params = new URLSearchParams(location.search);
   const KEY = 'motewind-desktop';
   const LIMITS = { density: 3, speed: 3, glow: 3, grain: 3, fps: 2, feel: 3, shuffle: 3, palette: 10,
-                   shape: 6, wake: 1, edge: 2, back: 4, backAmt: 2, mural: MURALS.names.length - 1, haze: HAZES.names.length - 1, style: 3 };
+                   shape: 6, wake: 1, edge: 2, back: 4, backAmt: 2, mural: MURALS.names.length - 1, haze: HAZES.names.length - 1, style: 4, pond: 2 };
   const wallNow = () => Math.floor((Date.now() - new Date().getTimezoneOffset() * 60000) / 1000);
   const cleanOptions = (raw) => {
     const out = {};
@@ -42,7 +42,7 @@
     dpr = Math.min(window.devicePixelRatio || 1, 2);
     const w = Math.max(1, Math.round(innerWidth * dpr)), h = Math.max(1, Math.round(innerHeight * dpr));
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
-    renderer.resize(w, h); scene.resize(w, h);
+    renderer.resize(w, h); scene.resize(w, h); scene.pond.resize(w, h, dpr);
   };
   addEventListener('resize', fit); fit();
 
@@ -123,9 +123,12 @@
     if (o.style === 2) panel.appendChild(select('Mural', 'mural', MURALS.names, [['Scenes', 0, 7], ['Objects', 7, MURALS.names.length]]));
     if (o.style === 3) panel.appendChild(select('Composition', 'haze', HAZES.names));
     if (o.style === 0) panel.appendChild(select('Shape', 'shape', Options.SHAPE_NAMES));
-    panel.appendChild(select('Colour', 'palette', Options.PALETTE_NAMES));
-    panel.appendChild(select('Grain', 'grain', Options.GRAIN_NAMES));
-    panel.appendChild(select('Density', 'density', Options.DENSITY_NAMES));
+    if (o.style === 4) panel.appendChild(select('Light', 'pond', Options.POND_NAMES));
+    else {
+      panel.appendChild(select('Colour', 'palette', Options.PALETTE_NAMES));
+      panel.appendChild(select('Grain', 'grain', Options.GRAIN_NAMES));
+      panel.appendChild(select('Density', 'density', Options.DENSITY_NAMES));
+    }
     panel.appendChild(select('Backdrop', 'back', Options.BACK_NAMES));
     panel.appendChild(select('Pointer', 'feel', Options.FEEL_NAMES));
     panel.appendChild(select('Edge light', 'edge', Options.EDGE_NAMES));
@@ -138,7 +141,7 @@
     reset.onclick = () => { Object.assign(o, Options.defaults()); save(); build(); };
     more.appendChild(reset); panel.appendChild(more);
     const hint = document.createElement('p'); hint.className = 'hint';
-    hint.textContent = 'Move to part the dust, hold to gather it. F for full screen, S for this panel. Changes update your live wallpaper.';
+    hint.textContent = o.style === 4 ? 'Click the water and the nearest koi come to look. F for full screen, S for this panel. Changes update your live wallpaper.' : 'Move to part the dust, hold to gather it. F for full screen, S for this panel. Changes update your live wallpaper.';
     panel.appendChild(hint);
   }
   build();

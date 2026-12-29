@@ -19,6 +19,7 @@ final class Scene {
     private final float[] tiltVel = new float[4], rest = new float[2], down2 = new float[2];
     private boolean haveGravity, haveRest;
     int style;
+    final Pond pond = new Pond();
     // The current Mural composition, copied in whole when the shape is swapped.
     final float[] mBA = new float[36], mBC = new float[36], mBP = new float[36], mBcol = new float[9], mBsh = new float[9],
             mOrb = new float[32], mOrs = new float[8], mArc1 = new float[20], mArc2 = new float[20], mPal = new float[18];
@@ -83,6 +84,10 @@ final class Scene {
     }
 
     void touchDown(float px, float py, double now) {
+        if (options.style == 4) {
+            if (options.feel > 0) pond.down(px, py, now);
+            return;
+        }
         down = true;
         fingerX = refX(px);
         fingerY = refY(py);
@@ -95,6 +100,10 @@ final class Scene {
     }
 
     void touchMove(float px, float py, double now) {
+        if (options.style == 4) {
+            pond.move(px, py);
+            return;
+        }
         if (!down) return;
         fingerX = refX(px);
         fingerY = refY(py);
@@ -107,6 +116,7 @@ final class Scene {
     }
 
     void touchUp(double now) {
+        pond.up(now);
         down = false;
     }
 
@@ -127,12 +137,14 @@ final class Scene {
     /** The screen came on: nothing is visible, then grains condense out of the dark. */
     void wake(double now) {
         if (options.unlock != 0) return;
+        if (options.style == 4) pond.greet();
         wakeAt = now;
     }
 
     /** The phone was unlocked: a soft shiver that settles, nothing more. */
     void unlock(double now) {
         if (options.unlock != 0) return;
+        if (options.style == 4) pond.greet();
         unlockAt = now;
     }
 
@@ -217,6 +229,15 @@ final class Scene {
     /** @param now seconds on a monotonic clock; @param wall seconds since 1970 in local time */
     void update(double now, float dt, long wall, float level, boolean charging) {
         Options o = options;
+        if (o.style == 4) {
+            // The pond paints itself; none of the grain uniforms are used.
+            style = 4;
+            count = 0;
+            simulating = false;
+            down = false;
+            pond.update(dt * Options.SPEED[o.speed], (wall % 86400) / 3600f, o.pond);
+            return;
+        }
         count = Options.DENSITY[o.density];
         glow = Options.GLOW[o.glow];
         grain = Options.GRAIN[o.grain];

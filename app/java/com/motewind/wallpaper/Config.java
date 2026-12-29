@@ -35,6 +35,7 @@ final class Config {
         o.unlock = get(p, "unlock", o.unlock, Options.UNLOCK_NAMES.length);
         o.pace = get(p, "pace", o.pace, Options.PACES.length);
         o.style = get(p, "style", o.style, Options.STYLE_NAMES.length);
+        o.pond = get(p, "pond", o.pond, Options.POND_NAMES.length);
         o.pickedAt = p.getLong("pickedAt", 0L);
         o.dream = get(p, "dream", o.dream, Options.DREAM_NAMES.length);
         return o;

@@ -14,6 +14,11 @@ The grain shaders in `app/assets` are shared by both. Run `python3 tools/gen_mur
 
 ## Looks
 
+Koi pond (both apps): a dot-matrix pond with koi that swim, dive and surface in a trail of bubbles. Tap or click and
+the nearest koi come over. Light follows the clock (warm day, night with fireflies) or can be fixed. Phones, tablets
+and desktops each get their own number, size and speed of fish. It is painted on the CPU in `Pond.java` and its port
+`desktop/web/pond.js`; `app/assets/pond.frag` draws the marks.
+
 Dust (seven shapes), Ink in water, Haze (soft fields of colour under film grain: Moss, Ember, Lagoon, Dusk, Ochre, Ash), and Mural: Fire, Tide, Canopy, Dusk, Bloom, Glacier, Orrery, Maasai beadwork, Baobab,
 Lotus, Ink circle and Folding fan. Any colour with any look, plus time-of-day colour, edge light, and touch or pointer
 physics: move to part the dust, hold to gather it. Haze is painted in one full-screen shader pass in `glow.frag`, not

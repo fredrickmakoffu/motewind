@@ -75,8 +75,13 @@ public class SettingsActivity extends Activity {
         group(list, "Look");
         label("Style");
         chips("style", Options.STYLE_NAMES, o.style);
-        label("Colour");
-        swatches(o.palette);
+        if (o.style == 4) {
+            label("Light");
+            chips("pond", Options.POND_NAMES, o.pond);
+        } else {
+            label("Colour");
+            swatches(o.palette);
+        }
         if (o.style == 2) {
             chipRows("mural", Murals.NAMES, o.mural, new int[] {0, 7, Murals.COUNT}, new String[] {"Scenes", "Objects"});
         } else if (o.style == 3) {
@@ -87,9 +92,11 @@ public class SettingsActivity extends Activity {
             chips("shape", Options.SHAPE_NAMES, o.shape);
         }
 
-        group(list, "Grain");
-        choice("Grain size", "grain", Options.GRAIN_NAMES, o.grain);
-        choice("Density", "density", Options.DENSITY_NAMES, o.density);
+        if (o.style != 4) {
+            group(list, "Grain");
+            choice("Grain size", "grain", Options.GRAIN_NAMES, o.grain);
+            choice("Density", "density", Options.DENSITY_NAMES, o.density);
+        }
 
         group(list, "More");
         final TextView toggle = text("Fine tune", 17, Color.WHITE);
