@@ -20,7 +20,13 @@ final class Pond {
     private float t, acc, night, nextDrip = 4f;
     private float tr = 1f, tg = 1f, tb = 1f;   // tint of whatever is being painted
     private boolean duo;                       // yin and yang: two koi circling in a round pool
-    private float poolX, poolY, poolR, spin, boost, sink, nextSink, sinkUntil;
+    // what two koi are doing with each other: 0 nothing, 1 coming together, 2 bumping, 3 circling, 4 following
+    private int act, bumps;
+    private Fish actA, actB;
+    private float actT, actX, actY, actAng, nextAct;
+    // yin and yang: the pair circles a slowly drifting centre, then wanders apart for a while
+    private float together, spin, danceX, danceY, phaseEnd;
+    private boolean dancing;
     private int pw, ph;
     private float dens;
     private final Random rnd = new Random(7);
@@ -28,16 +34,19 @@ final class Pond {
     private static final class Fish {
         float x, y, a, len, w, depth, sp, base, ph, e, until, next, wayX, wayY;
         int kind;
-        boolean under, way, called;
+        boolean under, way, called, led, held;
+        float leadX, leadY, leadTurn, leadSpeed, nudge;
         final float[] trail = new float[180];
     }
-    private static final class Pad { float x, y, r, n, p; }
+    private static final class Pad { float x, y, r, n, p, ox, oy, vx, vy; }
+    private static final class Toad { float x, y, fx, fy, tx, ty, a, hop = -1, wait, dur; int pad = -1, to = -1; }
     private static final class Bit { float x, y, vx, vy, a, s; }
     private static final class Bubble { float x, y, wait, age, life, r, p; }
     private static final class Drop { float at, x, y, rad, amp; Fish f; }
 
     private final ArrayList<Fish> fish = new ArrayList<Fish>();
     private final ArrayList<Pad> pads = new ArrayList<Pad>();
+    private final ArrayList<Toad> toads = new ArrayList<Toad>();
     private final ArrayList<float[]> strands = new ArrayList<float[]>();
     private final ArrayList<float[]> lotuses = new ArrayList<float[]>();
     private final ArrayList<Bit> petals = new ArrayList<Bit>();
@@ -90,6 +99,7 @@ final class Pond {
         rnd.setSeed(7);
         fish.clear(); pads.clear(); strands.clear(); lotuses.clear(); petals.clear(); flies.clear();
         bubbles.clear(); queue.clear(); food = false;
+        toads.clear(); act = 0; nextAct = t + 7; together = 0; dancing = false; phaseEnd = t;
         if (duo) { layoutDuo(); return; }
         float u = unit, W = cols, R = rows;
         boolean wide = cols > rows;
@@ -194,7 +204,12 @@ final class Pond {
         splash(x, y, 4.5f, 2.2f);
         later(.28f, x, y, 3.5f, 1.3f, null);
         later(.6f, x, y, 3f, .7f, null);
-        if (duo) { boost = 1; return; }
+        for (Toad o : toads) if (len(o.x - x, o.y - y) < unit * .12f && o.hop < 0) hop(o);
+        for (Pad p : pads) {                                   // the pads drift away from the finger
+            float dx = p.x + p.ox - x, dy = p.y + p.oy - y, d = len(dx, dy);
+            if (d > .1f && d < p.r + unit * .15f) { p.vx += dx / d * unit * .12f; p.vy += dy / d * unit * .12f; }
+        }
+        act = 0;
         food = true; foodX = x; foodY = y; foodAt = t;
         for (Fish f : fish) f.called = false;
         for (int k = 0; k < Math.min(3, fish.size()); k++) {
@@ -234,11 +249,13 @@ final class Pond {
         t += dt;
         float byClock = hour >= 12 ? clamp(hour - 17.75f, 0, 1) : 1 - clamp(hour - 5.75f, 0, 1);
         night = look == 1 ? 0 : look == 2 ? 1 : byClock;
-        if (duo) { updateDuo(dt); return; }
         if (food && t - foodAt > 7) {
             food = false;
             for (Fish f : fish) if (f.called) { f.way = false; f.called = false; }
         }
+        for (Fish f : fish) { f.led = false; f.held = false; f.nudge = 0; }
+        if (duo) dance(dt);
+        interact(dt);
         for (Fish f : fish) steer(f, dt);
         for (Iterator<Drop> it = queue.iterator(); it.hasNext(); ) {
             Drop q = it.next();
@@ -252,6 +269,8 @@ final class Pond {
         }
         for (acc = Math.min(acc + dt, .1f); acc >= 1 / 31f; acc -= 1 / 31f) ripple();
         water();
+        if (duo) halo();
+        for (Fish f : fish) wake(f);
         // deepest first, so shallower koi pass over them
         ArrayList<Fish> order = new ArrayList<Fish>(fish);
         java.util.Collections.sort(order, new java.util.Comparator<Fish>() {
@@ -262,9 +281,11 @@ final class Pond {
         tint(.45f, .6f, .85f, 1f);
         fizz(dt);
         tint(.34f, .52f, .7f, 1f);
-        for (Pad p : pads) pad(p);
+        for (Pad p : pads) pad(p, dt);
         tint(.5f, .5f, .85f, 1f);
         for (float[] l : lotuses) lotus(l[0], l[1], l[2]);
+        tint(.55f, .65f, .8f, 1f);
+        for (Toad o : toads) toad(o, dt);
         drift(dt);
         tint(.35f, .55f, .7f, 1f);
         willow();
@@ -366,7 +387,6 @@ final class Pond {
             for (int x = 1; x < C - 1; x++) {
                 int i = y * C + x, edge = Math.min(Math.min(x, y), Math.min(C - 1 - x, rows - 1 - y));
                 float v = ((hA[i - 1] + hA[i + 1] + hA[i - C] + hA[i + C]) * .5f - hB[i]) * (edge < 8 ? .9f + edge * .011f : .982f);
-                if (duo && len(x - poolX, y - poolY) > poolR) v = 0;   // the stone rim
                 hB[i] = Math.abs(v) < 1e-4f ? 0 : v;
             }
         }
@@ -410,6 +430,16 @@ final class Pond {
 
     private void steer(Fish f, float dt) {
         boolean called = food && f.called;
+        if (f.held) { f.ph += dt * 3.5f; return; }             // nose to nose
+        if (f.led) {
+            float turn = (float) Math.atan2(f.leadY - f.y, f.leadX - f.x) - f.a;
+            turn = (float) Math.atan2(Math.sin(turn), Math.cos(turn));
+            f.a += clamp(turn, -f.leadTurn * dt, f.leadTurn * dt);
+            f.sp += (f.leadSpeed - f.sp) * dt * 2.5f;
+            f.way = false;
+            swim(f, dt);
+            return;
+        }
         if (!called && (!f.way || len(f.wayX - f.x, f.wayY - f.y) < unit * .14f)) wander(f);
         float gx = f.wayX, gy = f.wayY;
         if (called) {
@@ -425,6 +455,10 @@ final class Pond {
         f.a += clamp(da, -.7f * dt, .7f * dt) + sin(t * .5f + f.ph * .3f) * .1f * dt;
         float want = f.base * (called ? 1.6f : 1 + .25f * sin(t * .5f + f.ph));
         f.sp += (want - f.sp) * dt * 1.5f;
+        swim(f, dt);
+    }
+
+    private void swim(Fish f, float dt) {
         f.x += cos(f.a) * f.sp * dt; f.y += sin(f.a) * f.sp * dt;
         f.ph += dt * (1.5f + f.sp / 100 * 20);
         dive(f, dt);
@@ -445,11 +479,12 @@ final class Pond {
 
     private void dive(Fish f, float dt) {
         boolean called = food && f.called;
-        if (!called && t > f.next) {
+        if (f.led || f.held) f.next = Math.max(f.next, t + 2);
+        if (!called && !f.led && t > f.next) {
             f.until = t + rand(4, 6.5f);
             f.next = f.until + fish.size() * rand(3.5f, 7);   // the pond as a whole dives at a steady rate
         }
-        boolean under = t < f.until && !called;
+        boolean under = t < f.until && !called && !f.led;
         if (under != f.under) {
             f.under = under;
             puff(f.x, f.y, under ? 11 : 8);
@@ -504,6 +539,7 @@ final class Pond {
         return COAT[blot > 1.2f ? 4 : 5];
     }
 
+    private static final float[] INK_EDGE = {92, 122, 118};
     private static final float[] INK = {24, 30, 36}, PEARL = {244, 242, 228};
 
     private static float[] fin(int kind, float r, float g, float b) {
@@ -514,7 +550,11 @@ final class Pond {
         float ease = f.e * f.e * (3 - 2 * f.e);
         final float depth = f.depth + (.86f - f.depth) * ease, a = 1 - depth, size = 1 - ease * .2f;
         float sh = unit * .05f * (1 - depth);
-        if (duo) arc(f); else spine(f);
+        spine(f);
+        if (f.nudge != 0) {
+            float ox = cos(f.a) * f.nudge, oy = sin(f.a) * f.nudge;
+            for (int n = 0; n < N + 10; n++) { sx[n] += ox; sy[n] += oy; }
+        }
         for (int n = 0; n <= N; n += 2) {
             disc(sx[n] + sh, sy[n] + sh * 1.4f, f.w * size * prof(n / (float) N) * .9f, new Brush() {
                 @Override void at(int x, int y, float dx, float dy) {
@@ -539,10 +579,10 @@ final class Pond {
         }
         for (int n = N - 2; n <= N + 8; n++) {                 // tail
             float q = (n - N + 2) / 10f, half = f.w * size * (.2f + q * 1.15f);
-            for (float l = -half; l <= half; l += duo ? .4f : .7f) {
+            for (float l = -half; l <= half; l += .55f) {
                 if (q > .7f && Math.abs(l) < half * (q - .7f) * 2.2f) continue;
                 float[] c = fin(f.kind, 240, 190, 140);
-                put(sx[n] - ty[n] * l + .5f, sy[n] + tx[n] * l + .5f, c[0], c[1], c[2], (duo ? .95f - q * .25f : .75f - q * .25f) * a, duo ? DOT : l < 0 ? SL : BS);
+                put(sx[n] - ty[n] * l + .5f, sy[n] + tx[n] * l + .5f, c[0], c[1], c[2], (f.kind >= 3 ? .95f - q * .25f : .75f - q * .25f) * a, f.kind >= 3 ? DOT : l < 0 ? SL : BS);
             }
         }
         for (int n = N; n >= 0; n--) {
@@ -553,6 +593,7 @@ final class Pond {
                     float[] c = f.kind < 3 ? coat(f.kind, s, l)
                             // one round spot of the other colour behind the head
                             : (len((s - .24f) * f.len, l * w) < f.w * .55f) == (f.kind == 3) ? INK : PEARL;
+                    if (c == INK && Math.abs(l) > .68f) c = INK_EDGE;
                     float lum = 1.13f - Math.abs(l) * .38f + (Math.abs(l + .15f) < .18f ? .1f : 0);
                     put(x, y, c[0] * lum, c[1] * lum, c[2] * lum, a, DOT);
                 }
@@ -583,9 +624,12 @@ final class Pond {
 
     // ---- plants
 
-    private void pad(final Pad p) {
+    private void pad(final Pad p, float dt) {
+        p.vx -= p.ox * dt * 1.2f; p.vy -= p.oy * dt * 1.2f;    // drift back home
+        p.vx *= 1 - dt * 1.1f; p.vy *= 1 - dt * 1.1f;
+        p.ox += p.vx * dt; p.oy += p.vy * dt;
         float lift = hA[(int) clamp(p.y, 0, rows - 1) * cols + (int) clamp(p.x, 0, cols - 1)] * 4;
-        float cx = p.x + sin(t * .45f + p.p) + lift, cy = p.y + cos(t * .37f + p.p) - lift;
+        float cx = p.x + p.ox + sin(t * .45f + p.p) + lift, cy = p.y + p.oy + cos(t * .37f + p.p) - lift;
         disc(cx + 3, cy + 4, p.r, new Brush() {
             @Override void at(int x, int y, float dx, float dy) { shade(x, y, .7f); }
         });
@@ -677,161 +721,261 @@ final class Pond {
         }
     }
 
-    // ---- yin and yang
+    // ---- yin and yang: open water, lily pads and toads
 
     private void layoutDuo() {
-        float u = unit;
-        boolean wide = cols > rows;
-        poolX = cols * .5f;
-        poolY = rows * (wide ? .5f : .53f);
-        poolR = u * (wide ? .42f : .45f);
+        float u = unit, W = cols, R = rows;
+        float[][] at = {{.14f, .09f, .11f}, {.83f, .15f, .12f}, {.52f, .04f, .075f}, {.07f, .45f, .085f}, {.93f, .52f, .095f},
+                {.17f, .85f, .12f}, {.80f, .87f, .10f}, {.50f, .97f, .08f}, {.74f, .32f, .075f}, {.27f, .66f, .07f}};
+        for (float[] a : at) addPad(a[0] * W, a[1] * R, a[2], rand(0, 6.28f));
+        lotuses.add(new float[] {.90f * W, .08f * R, .065f * u});
+        lotuses.add(new float[] {.09f * W, .92f * R, .06f * u});
         for (int kind = 3; kind <= 4; kind++) {
             Fish f = new Fish();
             f.kind = kind;
-            f.len = poolR * 1.28f;
-            f.w = poolR * .15f;
+            f.len = u * (screen == 0 ? .31f : .26f);
+            f.w = f.len * .145f;
+            f.base = f.sp = screen == 0 ? 6.6f : 8.5f;
+            f.x = W * .5f + (kind == 3 ? -1 : 1) * u * .2f;
+            f.y = R * .5f;
+            f.a = kind == 3 ? -1.57f : 1.57f;
+            f.next = t + 14 + kind;
+            for (int k = 0; k < 90; k++) {
+                f.trail[k * 2] = f.x - cos(f.a) * k;
+                f.trail[k * 2 + 1] = f.y - sin(f.a) * k;
+            }
             fish.add(f);
         }
-        // lilies only outside the pool, in the far corners
-        float W = cols, R = rows;
-        addPad(W - .08f * u, .1f * u, .13f, 2.4f);
-        addPad(W - .28f * u, .04f * u, .08f, .9f);
-        addPad(.07f * u, R - .12f * u, .14f, 5.6f);
-        addPad(.27f * u, R - .04f * u, .085f, 3.4f);
-        lotuses.add(new float[] {W - .12f * u, .17f * u, .075f * u});
-        lotuses.add(new float[] {.13f * u, R - .19f * u, .065f * u});
-        for (int i = 0; i < Math.round(cols * rows / 2600f); i++) {
+        int count = screen == 0 ? 2 : screen == 1 ? 3 : 4;
+        for (int i = 0; i < count; i++) {
+            Toad o = new Toad();
+            o.pad = o.to = new int[] {1, 5, 9, 3}[i];
+            o.x = pads.get(o.pad).x; o.y = pads.get(o.pad).y;
+            o.a = rand(0, 6.28f); o.wait = 2 + i * 2.5f;
+            toads.add(o);
+        }
+        for (int i = 0; i < Math.round(W * R / 2000f); i++) {
             Bit p = new Bit();
             p.x = rand(0, W); p.y = rand(0, R); p.a = rand(0, 7); p.s = rand(-.5f, .5f);
             petals.add(p);
         }
-        for (int i = 0; i < Math.round(cols * rows / 1400f); i++) {
+        for (int i = 0; i < Math.round(W * R / 1400f); i++) {
             Bit p = new Bit();
             p.x = rand(0, W); p.y = rand(0, R); p.a = rand(0, 7); p.s = rand(.6f, 1.4f);
             flies.add(p);
         }
-        spin = 0; boost = 0; sink = 0; sinkUntil = 0; nextSink = t + 9;
+        spin = 0; dancing = true; phaseEnd = t + 22; danceX = W * .5f; danceY = R * .5f;
     }
 
-    /** The spine of a koi bent along its circle; the tail trails behind the head. */
-    private void arc(Fish f) {
-        float orbit = poolR * (.54f + .025f * sin(t * .4f));
-        float head = spin + (f.kind == 4 ? (float) Math.PI : 0);
-        for (int n = 0; n < N + 10; n++) {
-            float s = n / (float) N, an = head - s * f.len / orbit;
-            float r = orbit * (1 + .1f * s * s) + sin(f.ph - s * 5) * f.w * (.04f + .45f * s * s);
-            sx[n] = poolX + cos(an) * r;
-            sy[n] = poolY + sin(an) * r;
-            tx[n] = -sin(an);
-            ty[n] = cos(an);
+    private void dance(float dt) {
+        if (t > phaseEnd) {
+            dancing = !dancing;
+            phaseEnd = t + (dancing ? rand(20, 28) : rand(12, 18));
+            for (Fish f : fish) f.way = false;
         }
-    }
-
-    private void updateDuo(float dt) {
-        boost = Math.max(0, boost - dt * .25f);
-        float turn = dt * (.24f + .3f * boost);            // one circle in about 26 seconds
-        spin += turn;
-        for (Fish f : fish) f.ph += dt * (2.2f + 3 * boost);
-        for (Iterator<Drop> it = queue.iterator(); it.hasNext(); ) {
-            Drop q = it.next();
-            if (t < q.at) continue;
-            splash(q.x, q.y, q.rad, q.amp);
-            it.remove();
-        }
-        // now and then both sink together and rise again, keeping the balance
-        if (t > nextSink) {
-            sinkUntil = t + 4.5f;
-            nextSink = sinkUntil + rand(14, 24);
-        }
-        boolean under = t < sinkUntil && boost <= 0;
+        danceX = cols * (.5f + .17f * sin(t * .05f));
+        danceY = rows * (.5f + .2f * sin(t * .037f));
+        float r = unit * .2f;
+        spin += dt * .36f;
+        float near = 0;
+        for (Fish f : fish) near += len(f.x - danceX, f.y - danceY) < r * 1.7f ? .5f : 0;
+        together += clamp((dancing && !food ? near : 0) - together, -dt * .35f, dt * .25f);
+        if (!dancing || food) return;
         for (Fish f : fish) {
-            arc(f);
-            f.x = sx[4]; f.y = sy[4];
-            if (under != f.under) {
-                f.under = under;
-                puff(f.x, f.y, 8);
-                if (!under) later(.8f, f.x, f.y, 4, .9f, null);
-            }
+            float an = spin + (f.kind == 4 ? (float) Math.PI : 0) + .6f;
+            f.led = true;
+            f.leadX = danceX + cos(an) * r; f.leadY = danceY + sin(an) * r;
+            f.leadTurn = 1.4f;
+            f.leadSpeed = .36f * r * (.8f + clamp(len(f.leadX - f.x, f.leadY - f.y) / r, 0, 1.4f));
         }
-        sink += clamp((under ? .62f : 0) - sink, -dt * .45f, dt * .45f);
-        for (Fish f : fish) f.e = sink;
-        if (t > nextDrip) {
-            float an = rand(0, 6.28f), r = poolR * rand(0, .85f);
-            splash(poolX + cos(an) * r, poolY + sin(an) * r, 2.5f, rand(.4f, .8f));
-            nextDrip = t + rand(4, 9);
-        }
-        for (acc = Math.min(acc + dt, .1f); acc >= 1 / 31f; acc -= 1 / 31f) ripple();
-        pool();
-        for (Fish f : fish) koi(f);
-        refract();
-        tint(.45f, .6f, .85f, 1f);
-        fizz(dt);
-        rim();
-        tint(.34f, .52f, .7f, 1f);
-        for (Pad p : pads) pad(p);
-        tint(.5f, .5f, .85f, 1f);
-        for (float[] l : lotuses) lotus(l[0], l[1], l[2]);
-        drift(dt);
-        fireflies(dt);
-        pack();
     }
 
-    /** Moss around the pool; inside it, pale and deep water turning with the koi. */
-    private void pool() {
-        float phi = spin - .24f * poolR * 1.28f / (poolR * .54f) - (float) Math.PI / 2;
-        float cp = cos(phi), sp = sin(phi);
-        float lr = 168 - 92 * night, lg = 200 - 82 * night, lb = 138 + 20 * night;
-        float dr = 16 - 10 * night, dg = 58 - 42 * night, db = 52 - 18 * night;
-        for (int y = 0; y < rows; y++) {
-            for (int x = 0; x < cols; x++) {
-                int i = y * cols + x, k = i * 3, n = (x * 374761 + y * 668265) % 97;
-                float dx = x - poolX, dy = y - poolY;
-                if (dx * dx + dy * dy > poolR * poolR) {
-                    float m = 1 + .22f * sin(x * .09f + 2 * sin(y * .06f)) * sin(y * .11f - x * .03f) + (n % 7 == 0 ? .25f : 0);
-                    buf[k] = (38 - 28 * night) * m;
-                    buf[k + 1] = (72 - 46 * night) * m;
-                    buf[k + 2] = (40 - 10 * night) * m;
-                    shp[i] = (byte) (n % 3 == 0 ? SL : n % 3 == 1 ? BS : V);
-                    continue;
-                }
-                float wx = dx + 1.6f * sin(dy * .13f + t * .8f), wy = dy + 1.6f * sin(dx * .11f - t * .7f);
-                float px = (wx * cp + wy * sp) / poolR, py = (-wx * sp + wy * cp) / poolR;
-                // signed distance into the deep half of the classic divided circle
+    /** A soft divided circle that shows in the water while the two are circling. */
+    private void halo() {
+        if (together <= .01f) return;
+        float R = unit * .31f, phi = spin - .75f, cp = cos(phi), sp = sin(phi);
+        for (int y = Math.max(0, (int) (danceY - R)); y <= Math.min(rows - 1, (int) (danceY + R)); y++) {
+            for (int x = Math.max(0, (int) (danceX - R)); x <= Math.min(cols - 1, (int) (danceX + R)); x++) {
+                float dx = x - danceX, dy = y - danceY, d = len(dx, dy) / R;
+                if (d >= 1) continue;
+                float px = (dx * cp + dy * sp) / R, py = (-dx * sp + dy * cp) / R;
                 float up = .5f - len(px, py - .5f), lo = .5f - len(px, py + .5f);
-                float in = up > 0 ? up : lo > 0 ? -lo : px;
-                float deep = clamp(.5f + in * poolR * .35f, 0, 1);
-                float w1 = sin(x * .13f + y * .17f + t * .8f + 2 * sin(y * .05f + t * .3f));
-                float w2 = sin(x * .15f - y * .09f - t * .6f + 1.7f * sin(x * .06f - t * .2f));
-                float c = Math.max(0, 1 - Math.abs(w1 + w2) * 1.8f);
-                c *= c * (26 - 12 * deep);
-                float edge = 1 - .28f * (float) Math.pow(len(dx, dy) / poolR, 6);
-                buf[k] = (lr + (dr - lr) * deep + c) * edge;
-                buf[k + 1] = (lg + (dg - lg) * deep + c) * edge;
-                buf[k + 2] = (lb + (db - lb) * deep + c * .8f) * edge;
-                shp[i] = (byte) (deep < .5f ? DOT : n % 11 == 0 ? (w1 > 0 ? SL : V) : H);
+                float deep = clamp(.5f + (up > 0 ? up : lo > 0 ? -lo : px) * R * .25f, 0, 1);
+                float a = .5f * together * (1 - d * d * d * d);
+                int k = (y * cols + x) * 3;
+                buf[k] += (168 - 150 * deep - 70 * night * (1 - deep) - buf[k]) * a;
+                buf[k + 1] += (206 - 160 * deep - 70 * night * (1 - deep) - buf[k + 1]) * a;
+                buf[k + 2] += (140 - 92 * deep + 20 * night - buf[k + 2]) * a;
+                if (deep < .5f && together > .5f) shp[y * cols + x] = DOT;
             }
         }
     }
 
-    /** A ring of rounded stones. */
-    private void rim() {
-        tint(.4f, .5f, .75f, 1f);
-        float size = poolR * .07f;
-        int count = Math.round((float) (2 * Math.PI * poolR / (size * 1.75f)));
-        for (int i = 0; i < count; i++) {
-            float an = i / (float) count * 6.2832f;
-            final float r = size * (.85f + .3f * ((i * 37) % 10) / 10f), tone = 112 + (i * 53) % 46;
-            float cx = poolX + cos(an) * (poolR + size * .6f), cy = poolY + sin(an) * (poolR + size * .6f);
-            disc(cx + 2, cy + 3, r, new Brush() {
-                @Override void at(int x, int y, float dx, float dy) { shade(x, y, .65f); }
-            });
-            disc(cx, cy, r, new Brush() {
-                @Override void at(int x, int y, float dx, float dy) {
-                    float l = 1.12f - (dx + dy) / r * .26f;
-                    put(x, y, tone * l, (tone + 8) * l, (tone - 14) * l, 1, DOT);
-                }
-            });
+    private int freePad(Toad me) {
+        int best = -1;
+        float score = 1e9f;
+        for (int i = 0; i < pads.size(); i++) {
+            boolean taken = i == me.pad;
+            for (Toad o : toads) if (o != me && (o.pad == i || o.to == i)) taken = true;
+            if (taken) continue;
+            float s = len(pads.get(i).x - me.x, pads.get(i).y - me.y) * rand(.4f, 1.6f);
+            if (s < score) { score = s; best = i; }
         }
+        return best;
+    }
+
+    private void hop(Toad o) {
+        boolean plop = o.pad >= 0 && rnd.nextFloat() < .2f;      // sometimes straight into the water
+        o.fx = o.x; o.fy = o.y;
+        if (o.pad >= 0) {                                        // the pad kicks back
+            Pad p = pads.get(o.pad);
+            float a = o.a + 3.14f;
+            p.vx += cos(a) * unit * .05f; p.vy += sin(a) * unit * .05f;
+        }
+        o.to = plop ? -1 : freePad(o);
+        if (o.to < 0) {
+            float a = rand(0, 6.28f);
+            o.tx = clamp(o.x + cos(a) * unit * .3f, 4, cols - 4);
+            o.ty = clamp(o.y + sin(a) * unit * .3f, 4, rows - 4);
+        } else {
+            o.tx = pads.get(o.to).x; o.ty = pads.get(o.to).y;
+        }
+        o.pad = -1;
+        o.a = (float) Math.atan2(o.ty - o.y, o.tx - o.x);
+        o.dur = .5f + len(o.tx - o.x, o.ty - o.y) / unit * .55f;
+        o.hop = 0;
+        splash(o.fx, o.fy, 3, .6f);
+    }
+
+    private void toad(Toad o, float dt) {
+        float lift = 0;
+        if (o.hop >= 0) {
+            o.hop += dt / o.dur;
+            float k = Math.min(1, o.hop);
+            float tx = o.to < 0 ? o.tx : pads.get(o.to).x + pads.get(o.to).ox, ty = o.to < 0 ? o.ty : pads.get(o.to).y + pads.get(o.to).oy;
+            o.x = o.fx + (tx - o.fx) * k; o.y = o.fy + (ty - o.fy) * k;
+            lift = sin(k * 3.1416f);
+            if (o.hop >= 1) {
+                o.hop = -1;
+                o.pad = o.to;
+                splash(o.x, o.y, 4, o.pad < 0 ? 2f : .8f);
+                if (o.pad >= 0) { Pad p = pads.get(o.pad); p.vx += cos(o.a) * unit * .07f; p.vy += sin(o.a) * unit * .07f; o.wait = rand(3, 9); }
+                else { puff(o.x, o.y, 5); o.wait = rand(1.5f, 3); }
+                lift = 0;
+            }
+        } else {
+            if (o.pad >= 0) { Pad p = pads.get(o.pad); o.x = p.x + p.ox + sin(t * .45f + p.p); o.y = p.y + p.oy + cos(t * .37f + p.p); }
+            o.wait -= dt;
+            if (o.wait <= 0) hop(o);
+        }
+        final boolean wet = o.hop < 0 && o.pad < 0;
+        final float s = unit * .05f * (1 + lift * .5f), c = cos(o.a), n = sin(o.a), up = lift * unit * .1f;
+        final float x = o.x, y = o.y - up;
+        if (!wet) blob(x + 2, y + up + 3, s, s * .8f, c, n, null, .6f);
+        float stretch = lift, a = wet ? .7f : 1;
+        float[] skin = {176, 138, 48}, dark = {104, 76, 26}, belly = {240, 218, 120};
+        for (int side = -1; side <= 1; side += 2) {
+            // back legs fold beside the body and kick out in the air
+            blob(x - c * s * (.55f + stretch * .9f) - n * side * s * (.85f - stretch * .35f),
+                 y - n * s * (.55f + stretch * .9f) + c * side * s * (.85f - stretch * .35f), s * (.75f + stretch * .3f), s * .3f, c, n, dark, a);
+            blob(x + c * s * .55f - n * side * s * .7f, y + n * s * .55f + c * side * s * .7f, s * .32f, s * .25f, c, n, dark, a);
+        }
+        blob(x, y, s, s * .74f, c, n, skin, a);
+        blob(x + c * s * .15f, y + n * s * .15f, s * .55f, s * .28f, c, n, belly, a * .7f);
+        float blink = sin(t * .9f + o.a * 5) > .97f ? 1 : 0;
+        for (int side = -1; side <= 1; side += 2) {
+            float ex = x + c * s * .72f - n * side * s * .45f, ey = y + n * s * .72f + c * side * s * .45f;
+            blob(ex, ey, s * .3f, s * .3f, 1, 0, blink > 0 ? dark : belly, 1);
+            if (blink == 0) put(ex, ey, 20, 22, 12, 1, DOT);
+        }
+    }
+
+    /** A turned ellipse; with no colour it only darkens. */
+    private void blob(float cx, float cy, float rx, float ry, float c, float s, float[] col, float a) {
+        float r = Math.max(rx, ry) + 1;
+        for (int y = (int) (cy - r); y <= (int) (cy + r); y++) {
+            for (int x = (int) (cx - r); x <= (int) (cx + r); x++) {
+                float dx = x - cx, dy = y - cy, u = (dx * c + dy * s) / rx, v = (-dx * s + dy * c) / ry;
+                if (u * u + v * v > 1) continue;
+                if (col == null) shade(x, y, a);
+                else { float l = 1.12f - (u * u + v * v) * .28f; put(x, y, col[0] * l, col[1] * l, col[2] * l, a, DOT); }
+            }
+        }
+    }
+
+    // ---- wakes and what the koi do together
+
+    /** A faint fan of light behind the tail, along where the koi has just been. */
+    private void wake(Fish f) {
+        float a = (1 - f.e) * (1 - f.depth) * clamp(f.sp / 5, 0, 1);
+        if (a <= .05f) return;
+        float run = 0, from = f.len * 1.1f, to = f.len * 2.2f;
+        for (int i = 1; i < 90 && run < to; i++) {
+            float x = f.trail[i * 2], y = f.trail[i * 2 + 1], dx = f.trail[i * 2 - 2] - x, dy = f.trail[i * 2 - 1] - y, l = len(dx, dy);
+            run += l;
+            if (run < from || l == 0) continue;
+            float k = (run - from) / (to - from), spread = f.w * (.5f + k * 1.7f);
+            if (k >= 1 || (i + (int) (t * 4)) % 3 == 0) continue;
+            for (int side = -1; side <= 1; side++) {
+                float px = x - dy / l * side * spread, py = y + dx / l * side * spread;
+                put(px, py, 196, 238, 204, (side == 0 ? .2f : .42f) * a * (1 - k), DOT);
+                if (side != 0 && k < .6f && px >= 0 && py >= 0 && px < cols && py < rows) shp[(int) py * cols + (int) px] = DOT;
+            }
+        }
+    }
+
+    private boolean free(Fish f) { return !f.under && f.e < .1f && !(food && f.called) && !(duo && f.led); }
+
+    private void lead(Fish f, float x, float y, float turn, float speed) {
+        f.led = true; f.leadX = x; f.leadY = y; f.leadTurn = turn; f.leadSpeed = speed;
+    }
+
+    private void interact(float dt) {
+        if (act == 0) {
+            if (t < nextAct || food || (duo && dancing)) return;
+            float best = unit * .8f;
+            for (Fish a : fish) for (Fish b : fish) {
+                if (a == b || !free(a) || !free(b)) continue;
+                float d = len(a.x - b.x, a.y - b.y) + cos(a.a - b.a) * unit * .15f;   // prefer head on
+                if (d < best) { best = d; actA = a; actB = b; }
+            }
+            if (best >= unit * .8f) return;
+            act = rnd.nextFloat() < .65f ? 1 : 4;
+            actT = 0; bumps = 0;
+            actX = clamp((actA.x + actB.x) / 2, unit * .15f, cols - unit * .15f);
+            actY = clamp((actA.y + actB.y) / 2, unit * .15f, rows - unit * .15f);
+            actAng = (float) Math.atan2(actB.y - actA.y, actB.x - actA.x);
+        }
+        Fish a = actA, b = actB;
+        actT += dt;
+        if (food) { act = 0; nextAct = t + 8; return; }
+        float ux = cos(actAng), uy = sin(actAng), gap = a.w * .8f;
+        if (act == 1) {                                  // swim up until nose to nose
+            float ax = actX - ux * gap, ay = actY - uy * gap, bx = actX + ux * gap, by = actY + uy * gap;
+            float da = len(a.x - ax, a.y - ay), db = len(b.x - bx, b.y - by);
+            lead(a, ax, ay, 3f, clamp(da, 0, a.base * 1.2f)); lead(b, bx, by, 3f, clamp(db, 0, b.base * 1.2f));
+            if (da < 3.5f && db < 3.5f) { act = 2; actT = 0; }
+            else if (actT > 9) act = 0;
+        } else if (act == 2) {                           // three little bumps
+            float at = (float) Math.atan2(b.y - a.y, b.x - a.x);
+            a.a += (float) Math.atan2(sin(at - a.a), cos(at - a.a)) * dt * 5;
+            b.a += (float) Math.atan2(sin(at + 3.1416f - b.a), cos(at + 3.1416f - b.a)) * dt * 5;
+            a.held = b.held = true;
+            float s = sin(3.1416f * actT / .8f);
+            a.nudge = b.nudge = -s * s * unit * .045f;
+            if (actT >= .8f * (bumps + 1)) { bumps++; splash((a.x + b.x) / 2, (a.y + b.y) / 2, 3, 1f); }
+            if (bumps >= 3) { act = 3; actT = 0; actX = (a.x + b.x) / 2; actY = (a.y + b.y) / 2; actAng = (float) Math.atan2(a.y - actY, a.x - actX); }
+        } else if (act == 3) {                           // then once around each other
+            float an = actAng + actT * 1.15f + .8f, r = unit * .11f;
+            lead(a, actX + cos(an) * r, actY + sin(an) * r, 3.2f, a.base * 1.6f);
+            lead(b, actX - cos(an) * r, actY - sin(an) * r, 3.2f, b.base * 1.6f);
+            if (actT > 5.5f) act = 0;
+        } else {                                         // follow the leader
+            int i = (int) Math.min(89, a.len * 1.1f);
+            lead(b, a.trail[i * 2], a.trail[i * 2 + 1], 2f, a.sp * 1.6f + clamp(len(b.x - a.x, b.y - a.y) - a.len, -3, 4));
+            if (actT > 11) act = 0;
+        }
+        if (act == 0) { nextAct = t + rand(7, 15); a.way = b.way = false; }
     }
 
     private void pack() {

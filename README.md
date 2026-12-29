@@ -17,7 +17,8 @@ The grain shaders in `app/assets` are shared by both. Run `python3 tools/gen_mur
 Koi pond (both apps): a dot-matrix pond with koi that swim, dive and surface in a trail of bubbles. Tap or click and
 the nearest koi come over. Light follows the clock (warm day, night with fireflies) or can be fixed. Phones, tablets
 and desktops each get their own number, size and speed of fish. A second pond, Yin and yang, has two koi (white with a black
-spot, black with a white spot) circling in a round stone pool. It is painted on the CPU in `Pond.java` and its port
+spot, black with a white spot) that circle each other in open water among drifting lily pads and hopping toads.
+Koi leave faint wakes, bump noses three times when they meet, and play follow the leader. It is painted on the CPU in `Pond.java` and its port
 `desktop/web/pond.js`; `app/assets/pond.frag` draws the marks.
 
 Dust (seven shapes), Ink in water, Haze (soft fields of colour under film grain: Moss, Ember, Lagoon, Dusk, Ochre, Ash), and Mural: Fire, Tide, Canopy, Dusk, Bloom, Glacier, Orrery, Maasai beadwork, Baobab,

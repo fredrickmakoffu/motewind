@@ -23,7 +23,7 @@ const Pond = (() => {
       this.t = 0; this.acc = 0; this.night = 0; this.nextDrip = 4; this.key = '';
       this.tr = this.tg = this.tb = 1; this.food = null; this.finger = null;
       this.fish = []; this.queue = [];
-      this.duo = false;
+      this.duo = false; this.toads = []; this.pads = []; this.act = 0;
     }
 
     /** Lays the pond out for a surface in pixels; density is pixels per logical pixel. */
@@ -46,10 +46,11 @@ const Pond = (() => {
     layout() {
       const u = this.unit, W = this.cols, R = this.rows, wide = W > R;
       this.bubbles = []; this.queue = []; this.food = null;
+      this.toads = []; this.act = 0; this.nextAct = this.t + 7; this.together = 0; this.dancing = false; this.phaseEnd = this.t;
       if (this.duo) { this.layoutDuo(); return; }
       // Plants hug the corners and edges so the middle stays open water.
       this.pads = [];
-      const pad = (x, y, r, n) => this.pads.push({ x, y, r: r * u, n, p: rand(0, 7) });
+      const pad = (x, y, r, n) => this.pads.push({ x, y, r: r * u, n, p: rand(0, 7), ox: 0, oy: 0, vx: 0, vy: 0 });
       pad(W - .07 * u, .14 * u, .14, 2.4); pad(W - .27 * u, .37 * u, .085, .7); pad(W - .01 * u, .48 * u, .11, 3.6);
       pad(W - .22 * u, .66 * u, .12, 5.2); pad(W - .03 * u, .79 * u, .09, 1.8); pad(W - .13 * u, .92 * u, .085, 4.1);
       pad(.03 * u, R - .75 * u * (wide ? .45 : 1), .13, .3); pad(.14 * u, R - .59 * u * (wide ? .4 : 1), .08, 2.9);
@@ -114,7 +115,13 @@ const Pond = (() => {
     tap(x, y) {
       this.splash(x, y, 4.5, 2.2);
       this.later(.28, x, y, 3.5, 1.3); this.later(.6, x, y, 3, .7);
-      if (this.duo) { this.boost = 1; return; }
+      const u = this.unit;
+      for (const o of this.toads) if (hypot(o.x - x, o.y - y) < u * .12 && o.hop < 0) this.hop(o);
+      for (const p of this.pads) {   // the pads drift away from the finger
+        const dx = p.x + p.ox - x, dy = p.y + p.oy - y, d = hypot(dx, dy);
+        if (d > .1 && d < p.r + u * .15) { p.vx += dx / d * u * .12; p.vy += dy / d * u * .12; }
+      }
+      this.act = 0;
       this.food = { x, y, at: this.t };
       for (const f of this.fish) f.called = false;
       [...this.fish].sort((a, b) => hypot(a.x - x, a.y - y) - hypot(b.x - x, b.y - y)).slice(0, 3).forEach((f) => { f.called = true; });
@@ -132,11 +139,13 @@ const Pond = (() => {
       this.night = look === 1 ? 0 : look === 2 ? 1 : byClock;
       const g = this.finger;
       if (g && g.press && !g.held && t - g.at > .6 && hypot(g.x - g.x0, g.y - g.y0) < 6) { g.held = true; this.tap(g.x, g.y); }
-      if (this.duo) { this.updateDuo(dt); return; }
       if (this.food && t - this.food.at > 7) {
         this.food = null;
         for (const f of this.fish) if (f.called) { f.way = null; f.called = false; }
       }
+      for (const f of this.fish) { f.led = false; f.held = false; f.nudge = 0; }
+      if (this.duo) this.dance(dt);
+      this.interact(dt);
       for (const f of this.fish) this.steer(f, dt);
       this.queue = this.queue.filter((q) => {
         if (t < q.at) return true;
@@ -149,15 +158,19 @@ const Pond = (() => {
       }
       for (this.acc = min(this.acc + dt, .1); this.acc >= 1 / 31; this.acc -= 1 / 31) this.ripple();
       this.water();
+      if (this.duo) this.halo();
+      for (const f of this.fish) this.wake(f);
       // deepest first, so shallower koi pass over them
       [...this.fish].sort((a, b) => b.e + b.depth - a.e - a.depth).forEach((f) => this.koi(f));
       this.refract();
       this.tint(.45, .6, .85, 1);
       this.fizz(dt);
       this.tint(.34, .52, .7, 1);
-      for (const p of this.pads) this.pad(p);
+      for (const p of this.pads) this.pad(p, dt);
       this.tint(.5, .5, .85, 1);
       for (const l of this.lotuses) this.lotus(l[0], l[1], l[2]);
+      this.tint(.55, .65, .8, 1);
+      for (const o of this.toads) this.toad(o, dt);
       this.drift(dt);
       this.tint(.35, .55, .7, 1);
       this.willow();
@@ -232,11 +245,10 @@ const Pond = (() => {
       });
     }
     ripple() {
-      const { cols: C, rows, hA, hB, duo, poolX, poolY, poolR } = this;
+      const { cols: C, rows, hA, hB } = this;
       for (let y = 1; y < rows - 1; y++) for (let x = 1; x < C - 1; x++) {
         const i = y * C + x, edge = min(x, y, C - 1 - x, rows - 1 - y);
         let v = ((hA[i - 1] + hA[i + 1] + hA[i - C] + hA[i + C]) * .5 - hB[i]) * (edge < 8 ? .9 + edge * .011 : .982);
-        if (duo && hypot(x - poolX, y - poolY) > poolR) v = 0;   // the stone rim
         hB[i] = abs(v) < 1e-4 ? 0 : v;
       }
       this.hA = hB; this.hB = hA;
@@ -272,6 +284,16 @@ const Pond = (() => {
     }
     steer(f, dt) {
       const u = this.unit, t = this.t, called = !!this.food && f.called;
+      if (f.held) { f.ph += dt * 3.5; return; }   // nose to nose
+      if (f.led) {
+        let turn = atan2(f.leadY - f.y, f.leadX - f.x) - f.a;
+        turn = atan2(sin(turn), cos(turn));
+        f.a += clamp(turn, -f.leadTurn * dt, f.leadTurn * dt);
+        f.sp += (f.leadSpeed - f.sp) * dt * 2.5;
+        f.way = null;
+        this.swim(f, dt);
+        return;
+      }
       if (!called && (!f.way || hypot(f.way.x - f.x, f.way.y - f.y) < u * .14)) this.wander(f);
       let gx = f.way ? f.way.x : f.x, gy = f.way ? f.way.y : f.y;
       if (called) {
@@ -287,6 +309,9 @@ const Pond = (() => {
       f.a += clamp(da, -.7 * dt, .7 * dt) + sin(t * .5 + f.ph * .3) * .1 * dt;
       const want = f.base * (called ? 1.6 : 1 + .25 * sin(t * .5 + f.ph));
       f.sp += (want - f.sp) * dt * 1.5;
+      this.swim(f, dt);
+    }
+    swim(f, dt) {
       f.x += cos(f.a) * f.sp * dt; f.y += sin(f.a) * f.sp * dt;
       f.ph += dt * (1.5 + f.sp / 100 * 20);
       this.dive(f, dt);
@@ -299,11 +324,12 @@ const Pond = (() => {
     }
     dive(f, dt) {
       const t = this.t, called = !!this.food && f.called;
-      if (!called && t > f.next) {
+      if (f.led || f.held) f.next = max(f.next, t + 2);
+      if (!called && !f.led && t > f.next) {
         f.until = t + rand(4, 6.5);
         f.next = f.until + this.fish.length * rand(3.5, 7);   // the pond as a whole dives at a steady rate
       }
-      const under = t < f.until && !called;
+      const under = t < f.until && !called && !f.led;
       if (under !== f.under) {
         f.under = under;
         this.puff(f.x, f.y, under ? 11 : 8);
@@ -336,7 +362,8 @@ const Pond = (() => {
     }
     koi(f) {
       const ease = f.e * f.e * (3 - 2 * f.e), depth = f.depth + (.86 - f.depth) * ease, a = 1 - depth, size = 1 - ease * .2;
-      const sh = this.unit * .05 * (1 - depth), sp = this.duo ? this.arc(f) : this.spine(f);
+      const sh = this.unit * .05 * (1 - depth), sp = this.spine(f);
+      if (f.nudge) for (const p of sp) { p.x += cos(f.a) * f.nudge; p.y += sin(f.a) * f.nudge; }
       const fin = (rgb) => (f.kind === 3 ? [222, 226, 214] : f.kind === 4 ? [38, 48, 56] : rgb);
       const finC = fin([246, 206, 156]), tailC = fin([240, 190, 140]), ink = [24, 30, 36], pearl = [244, 242, 228];
       for (let n = 0; n <= N; n += 2) {
@@ -353,9 +380,9 @@ const Pond = (() => {
       }
       for (let n = N - 2; n <= N + 8; n++) {   // tail
         const p = sp[n], q = (n - N + 2) / 10, half = f.w * size * (.2 + q * 1.15);
-        for (let l = -half; l <= half; l += this.duo ? .4 : .7) {
+        for (let l = -half; l <= half; l += .55) {
           if (q > .7 && abs(l) < half * (q - .7) * 2.2) continue;
-          this.put(p.x - p.ty * l + .5, p.y + p.tx * l + .5, tailC[0], tailC[1], tailC[2], (this.duo ? .95 - q * .25 : .75 - q * .25) * a, this.duo ? DOT : l < 0 ? SL : BS);
+          this.put(p.x - p.ty * l + .5, p.y + p.tx * l + .5, tailC[0], tailC[1], tailC[2], (f.kind >= 3 ? .95 - q * .25 : .75 - q * .25) * a, f.kind >= 3 ? DOT : l < 0 ? SL : BS);
         }
       }
       for (let n = N; n >= 0; n--) {
@@ -363,7 +390,8 @@ const Pond = (() => {
         this.disc(p.x, p.y, w, (x, y, dx, dy) => {
           const l = (-dx * p.ty + dy * p.tx) / w;
           // yin and yang koi carry one round spot of the other colour behind the head
-          const c = f.kind < 3 ? coat(f.kind, s, l) : (hypot((s - .24) * f.len, l * w) < f.w * .55) === (f.kind === 3) ? ink : pearl;
+          let c = f.kind < 3 ? coat(f.kind, s, l) : (hypot((s - .24) * f.len, l * w) < f.w * .55) === (f.kind === 3) ? ink : pearl;
+          if (c === ink && abs(l) > .68) c = [92, 122, 118];
           const lum = 1.13 - abs(l) * .38 + (abs(l + .15) < .18 ? .1 : 0);
           this.put(x, y, c[0] * lum, c[1] * lum, c[2] * lum, a, DOT);
         });
@@ -385,10 +413,13 @@ const Pond = (() => {
     }
 
     // ---- plants
-    pad(p) {
+    pad(p, dt) {
       const t = this.t;
+      p.vx -= p.ox * dt * 1.2; p.vy -= p.oy * dt * 1.2;   // drift back home
+      p.vx *= 1 - dt * 1.1; p.vy *= 1 - dt * 1.1;
+      p.ox += p.vx * dt; p.oy += p.vy * dt;
       const lift = this.hA[(clamp(p.y, 0, this.rows - 1) | 0) * this.cols + (clamp(p.x, 0, this.cols - 1) | 0)] * 4;
-      const cx = p.x + sin(t * .45 + p.p) + lift, cy = p.y + cos(t * .37 + p.p) - lift;
+      const cx = p.x + p.ox + sin(t * .45 + p.p) + lift, cy = p.y + p.oy + cos(t * .37 + p.p) - lift;
       this.disc(cx + 3, cy + 4, p.r, (x, y) => this.shade(x, y, .7));
       this.disc(cx, cy, p.r, (x, y, dx, dy) => {
         const d = hypot(dx, dy) / p.r, an = atan2(dy, dx);
@@ -459,125 +490,232 @@ const Pond = (() => {
         this.disc(p.x, p.y, 2.2, (x, y, dx, dy) => this.put(x, y, 232, 255, 130, glow * (hypot(dx, dy) < .8 ? 1 : .22), DOT));
       }
     }
-    // ---- yin and yang
+    // ---- yin and yang: open water, lily pads and toads
     layoutDuo() {
-      const u = this.unit, W = this.cols, R = this.rows, wide = W > R;
-      this.poolX = W * .5; this.poolY = R * (wide ? .5 : .53); this.poolR = u * (wide ? .42 : .45);
-      this.fish = [3, 4].map((kind) => ({ kind, len: this.poolR * 1.28, w: this.poolR * .15, depth: 0, e: 0, ph: 0, under: false, x: 0, y: 0 }));
-      // lilies only outside the pool, in the far corners
+      const u = this.unit, W = this.cols, R = this.rows, sc = this.screen;
       this.pads = [];
-      const pad = (x, y, r, n) => this.pads.push({ x, y, r: r * u, n, p: rand(0, 7) });
-      pad(W - .08 * u, .1 * u, .13, 2.4); pad(W - .28 * u, .04 * u, .08, .9);
-      pad(.07 * u, R - .12 * u, .14, 5.6); pad(.27 * u, R - .04 * u, .085, 3.4);
-      this.lotuses = [[W - .12 * u, .17 * u, .075 * u], [.13 * u, R - .19 * u, .065 * u]];
+      for (const [x, y, r] of [[.14, .09, .11], [.83, .15, .12], [.52, .04, .075], [.07, .45, .085], [.93, .52, .095],
+        [.17, .85, .12], [.80, .87, .10], [.50, .97, .08], [.74, .32, .075], [.27, .66, .07]]) {
+        this.pads.push({ x: x * W, y: y * R, r: r * u, n: rand(0, 6.28), p: rand(0, 7), ox: 0, oy: 0, vx: 0, vy: 0 });
+      }
+      this.lotuses = [[.90 * W, .08 * R, .065 * u], [.09 * W, .92 * R, .06 * u]];
       this.strands = [];
+      this.fish = [3, 4].map((kind) => {
+        const len = u * (sc === 0 ? .31 : .26), base = sc === 0 ? 6.6 : 8.5;
+        const f = { kind, len, w: len * .145, depth: 0, base, sp: base, x: W * .5 + (kind === 3 ? -1 : 1) * u * .2, y: R * .5,
+          a: kind === 3 ? -1.57 : 1.57, ph: 0, next: this.t + 14 + kind, until: 0, e: 0, under: false, way: null, called: false, trail: [] };
+        for (let k = 0; k < 90; k++) f.trail.push([f.x - cos(f.a) * k, f.y - sin(f.a) * k]);
+        return f;
+      });
+      for (let i = 0; i < [2, 3, 4][sc]; i++) {
+        const at = [1, 5, 9, 3][i];
+        this.toads.push({ pad: at, to: at, x: this.pads[at].x, y: this.pads[at].y, a: rand(0, 6.28), hop: -1, wait: 2 + i * 2.5 });
+      }
       this.petals = [];
-      for (let i = 0; i < round(W * R / 2600); i++) this.petals.push({ x: rand(0, W), y: rand(0, R), vx: 0, vy: 0, a: rand(0, 7), s: rand(-.5, .5) });
+      for (let i = 0; i < round(W * R / 2000); i++) this.petals.push({ x: rand(0, W), y: rand(0, R), vx: 0, vy: 0, a: rand(0, 7), s: rand(-.5, .5) });
       this.flies = [];
       for (let i = 0; i < round(W * R / 1400); i++) this.flies.push({ x: rand(0, W), y: rand(0, R), a: rand(0, 7), s: rand(.6, 1.4) });
-      this.spin = 0; this.boost = 0; this.sink = 0; this.sinkUntil = 0; this.nextSink = this.t + 9;
+      this.spin = 0; this.dancing = true; this.phaseEnd = this.t + 22; this.danceX = W * .5; this.danceY = R * .5;
     }
 
-    /** The spine of a koi bent along its circle; the tail trails behind the head. */
-    arc(f) {
-      const orbit = this.poolR * (.54 + .025 * sin(this.t * .4)), head = this.spin + (f.kind === 4 ? Math.PI : 0), out = [];
-      for (let n = 0; n < N + 10; n++) {
-        const s = n / N, an = head - s * f.len / orbit;
-        const r = orbit * (1 + .1 * s * s) + sin(f.ph - s * 5) * f.w * (.04 + .45 * s * s);
-        out.push({ x: this.poolX + cos(an) * r, y: this.poolY + sin(an) * r, tx: -sin(an), ty: cos(an) });
-      }
-      return out;
-    }
-
-    updateDuo(dt) {
+    dance(dt) {
       const t = this.t;
-      this.boost = max(0, this.boost - dt * .25);
-      this.spin += dt * (.24 + .3 * this.boost);   // one circle in about 26 seconds
-      for (const f of this.fish) f.ph += dt * (2.2 + 3 * this.boost);
-      this.queue = this.queue.filter((q) => {
-        if (t < q.at) return true;
-        this.splash(q.x, q.y, q.rad, q.amp);
-        return false;
-      });
-      // now and then both sink together and rise again, keeping the balance
-      if (t > this.nextSink) { this.sinkUntil = t + 4.5; this.nextSink = this.sinkUntil + rand(14, 24); }
-      const under = t < this.sinkUntil && this.boost <= 0;
+      if (t > this.phaseEnd) {
+        this.dancing = !this.dancing;
+        this.phaseEnd = t + (this.dancing ? rand(20, 28) : rand(12, 18));
+        for (const f of this.fish) f.way = null;
+      }
+      this.danceX = this.cols * (.5 + .17 * sin(t * .05));
+      this.danceY = this.rows * (.5 + .2 * sin(t * .037));
+      const r = this.unit * .2;
+      this.spin += dt * .36;
+      let near = 0;
+      for (const f of this.fish) near += hypot(f.x - this.danceX, f.y - this.danceY) < r * 1.7 ? .5 : 0;
+      this.together += clamp((this.dancing && !this.food ? near : 0) - this.together, -dt * .35, dt * .25);
+      if (!this.dancing || this.food) return;
       for (const f of this.fish) {
-        const p = this.arc(f)[4];
-        f.x = p.x; f.y = p.y;
-        if (under !== f.under) {
-          f.under = under;
-          this.puff(f.x, f.y, 8);
-          if (!under) this.later(.8, f.x, f.y, 4, .9);
-        }
-      }
-      this.sink += clamp((under ? .62 : 0) - this.sink, -dt * .45, dt * .45);
-      for (const f of this.fish) f.e = this.sink;
-      if (t > this.nextDrip) {
-        const an = rand(0, 6.28), r = this.poolR * rand(0, .85);
-        this.splash(this.poolX + cos(an) * r, this.poolY + sin(an) * r, 2.5, rand(.4, .8));
-        this.nextDrip = t + rand(4, 9);
-      }
-      for (this.acc = min(this.acc + dt, .1); this.acc >= 1 / 31; this.acc -= 1 / 31) this.ripple();
-      this.pool();
-      for (const f of this.fish) this.koi(f);
-      this.refract();
-      this.tint(.45, .6, .85, 1);
-      this.fizz(dt);
-      this.rim();
-      this.tint(.34, .52, .7, 1);
-      for (const p of this.pads) this.pad(p);
-      this.tint(.5, .5, .85, 1);
-      for (const l of this.lotuses) this.lotus(l[0], l[1], l[2]);
-      this.drift(dt);
-      this.fireflies(dt);
-      this.pack();
-    }
-
-    /** Moss around the pool; inside it, pale and deep water turning with the koi. */
-    pool() {
-      const { cols, rows, t, night, buf, shp, poolX, poolY, poolR } = this;
-      const phi = this.spin - .24 * poolR * 1.28 / (poolR * .54) - Math.PI / 2, cp = cos(phi), sp = sin(phi);
-      const lr = 168 - 92 * night, lg = 200 - 82 * night, lb = 138 + 20 * night;
-      const dr = 16 - 10 * night, dg = 58 - 42 * night, db = 52 - 18 * night;
-      for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
-        const i = y * cols + x, k = i * 3, n = (x * 374761 + y * 668265) % 97, dx = x - poolX, dy = y - poolY;
-        if (dx * dx + dy * dy > poolR * poolR) {
-          const m = 1 + .22 * sin(x * .09 + 2 * sin(y * .06)) * sin(y * .11 - x * .03) + (n % 7 === 0 ? .25 : 0);
-          buf[k] = (38 - 28 * night) * m; buf[k + 1] = (72 - 46 * night) * m; buf[k + 2] = (40 - 10 * night) * m;
-          shp[i] = n % 3 === 0 ? SL : n % 3 === 1 ? BS : V;
-          continue;
-        }
-        const wx = dx + 1.6 * sin(dy * .13 + t * .8), wy = dy + 1.6 * sin(dx * .11 - t * .7);
-        const px = (wx * cp + wy * sp) / poolR, py = (-wx * sp + wy * cp) / poolR;
-        // signed distance into the deep half of the classic divided circle
-        const up = .5 - hypot(px, py - .5), lo = .5 - hypot(px, py + .5);
-        const deep = clamp(.5 + (up > 0 ? up : lo > 0 ? -lo : px) * poolR * .35, 0, 1);
-        const w1 = sin(x * .13 + y * .17 + t * .8 + 2 * sin(y * .05 + t * .3));
-        const w2 = sin(x * .15 - y * .09 - t * .6 + 1.7 * sin(x * .06 - t * .2));
-        let c = max(0, 1 - abs(w1 + w2) * 1.8);
-        c *= c * (26 - 12 * deep);
-        const edge = 1 - .28 * Math.pow(hypot(dx, dy) / poolR, 6);
-        buf[k] = (lr + (dr - lr) * deep + c) * edge;
-        buf[k + 1] = (lg + (dg - lg) * deep + c) * edge;
-        buf[k + 2] = (lb + (db - lb) * deep + c * .8) * edge;
-        shp[i] = deep < .5 ? DOT : n % 11 === 0 ? (w1 > 0 ? SL : V) : H;
+        const an = this.spin + (f.kind === 4 ? Math.PI : 0) + .6;
+        const x = this.danceX + cos(an) * r, y = this.danceY + sin(an) * r;
+        this.lead(f, x, y, 1.4, .36 * r * (.8 + clamp(hypot(x - f.x, y - f.y) / r, 0, 1.4)));
       }
     }
 
-    /** A ring of rounded stones. */
-    rim() {
-      this.tint(.4, .5, .75, 1);
-      const size = this.poolR * .07, count = round(2 * Math.PI * this.poolR / (size * 1.75));
-      for (let i = 0; i < count; i++) {
-        const an = i / count * 6.2832, r = size * (.85 + .3 * ((i * 37) % 10) / 10), tone = 112 + (i * 53) % 46;
-        const cx = this.poolX + cos(an) * (this.poolR + size * .6), cy = this.poolY + sin(an) * (this.poolR + size * .6);
-        this.disc(cx + 2, cy + 3, r, (x, y) => this.shade(x, y, .65));
-        this.disc(cx, cy, r, (x, y, dx, dy) => {
-          const l = 1.12 - (dx + dy) / r * .26;
-          this.put(x, y, tone * l, (tone + 8) * l, (tone - 14) * l, 1, DOT);
-        });
+    /** A soft divided circle that shows in the water while the two are circling. */
+    halo() {
+      const { together, unit, cols, rows, buf, shp, danceX, danceY, night } = this;
+      if (together <= .01) return;
+      const R = unit * .31, phi = this.spin - .75, cp = cos(phi), sp = sin(phi);
+      for (let y = max(0, (danceY - R) | 0); y <= min(rows - 1, (danceY + R) | 0); y++) {
+        for (let x = max(0, (danceX - R) | 0); x <= min(cols - 1, (danceX + R) | 0); x++) {
+          const dx = x - danceX, dy = y - danceY, d = hypot(dx, dy) / R;
+          if (d >= 1) continue;
+          const px = (dx * cp + dy * sp) / R, py = (-dx * sp + dy * cp) / R;
+          const up = .5 - hypot(px, py - .5), lo = .5 - hypot(px, py + .5);
+          const deep = clamp(.5 + (up > 0 ? up : lo > 0 ? -lo : px) * R * .25, 0, 1);
+          const a = .5 * together * (1 - d * d * d * d), k = (y * cols + x) * 3;
+          buf[k] += (168 - 150 * deep - 70 * night * (1 - deep) - buf[k]) * a;
+          buf[k + 1] += (206 - 160 * deep - 70 * night * (1 - deep) - buf[k + 1]) * a;
+          buf[k + 2] += (140 - 92 * deep + 20 * night - buf[k + 2]) * a;
+          if (deep < .5 && together > .5) shp[y * cols + x] = DOT;
+        }
       }
+    }
+
+    freePad(me) {
+      let best = -1, score = 1e9;
+      this.pads.forEach((p, i) => {
+        if (i === me.pad || this.toads.some((o) => o !== me && (o.pad === i || o.to === i))) return;
+        const s = hypot(p.x - me.x, p.y - me.y) * rand(.4, 1.6);
+        if (s < score) { score = s; best = i; }
+      });
+      return best;
+    }
+
+    hop(o) {
+      const u = this.unit, plop = o.pad >= 0 && Math.random() < .2;   // sometimes straight into the water
+      o.fx = o.x; o.fy = o.y;
+      if (o.pad >= 0) {   // the pad kicks back
+        const p = this.pads[o.pad];
+        p.vx += cos(o.a + 3.14) * u * .05; p.vy += sin(o.a + 3.14) * u * .05;
+      }
+      o.to = plop ? -1 : this.freePad(o);
+      if (o.to < 0) {
+        const a = rand(0, 6.28);
+        o.tx = clamp(o.x + cos(a) * u * .3, 4, this.cols - 4); o.ty = clamp(o.y + sin(a) * u * .3, 4, this.rows - 4);
+      } else { o.tx = this.pads[o.to].x; o.ty = this.pads[o.to].y; }
+      o.pad = -1;
+      o.a = atan2(o.ty - o.y, o.tx - o.x);
+      o.dur = .5 + hypot(o.tx - o.x, o.ty - o.y) / u * .55;
+      o.hop = 0;
+      this.splash(o.fx, o.fy, 3, .6);
+    }
+
+    toad(o, dt) {
+      const u = this.unit, t = this.t;
+      let lift = 0;
+      if (o.hop >= 0) {
+        o.hop += dt / o.dur;
+        const k = min(1, o.hop), q = o.to < 0 ? null : this.pads[o.to];
+        o.x = o.fx + ((q ? q.x + q.ox : o.tx) - o.fx) * k; o.y = o.fy + ((q ? q.y + q.oy : o.ty) - o.fy) * k;
+        lift = sin(k * 3.1416);
+        if (o.hop >= 1) {
+          o.hop = -1; o.pad = o.to; lift = 0;
+          this.splash(o.x, o.y, 4, o.pad < 0 ? 2 : .8);
+          if (q) { q.vx += cos(o.a) * u * .07; q.vy += sin(o.a) * u * .07; o.wait = rand(3, 9); }
+          else { this.puff(o.x, o.y, 5); o.wait = rand(1.5, 3); }
+        }
+      } else {
+        if (o.pad >= 0) { const p = this.pads[o.pad]; o.x = p.x + p.ox + sin(t * .45 + p.p); o.y = p.y + p.oy + cos(t * .37 + p.p); }
+        o.wait -= dt;
+        if (o.wait <= 0) this.hop(o);
+      }
+      const wet = o.hop < 0 && o.pad < 0;
+      const s = u * .05 * (1 + lift * .5), c = cos(o.a), n = sin(o.a), up = lift * u * .1, x = o.x, y = o.y - up;
+      if (!wet) this.blob(x + 2, y + up + 3, s, s * .8, c, n, null, .6);
+      const a = wet ? .7 : 1, skin = [176, 138, 48], dark = [104, 76, 26], belly = [240, 218, 120];
+      for (const side of [-1, 1]) {
+        // back legs fold beside the body and kick out in the air
+        this.blob(x - c * s * (.55 + lift * .9) - n * side * s * (.85 - lift * .35),
+          y - n * s * (.55 + lift * .9) + c * side * s * (.85 - lift * .35), s * (.75 + lift * .3), s * .3, c, n, dark, a);
+        this.blob(x + c * s * .55 - n * side * s * .7, y + n * s * .55 + c * side * s * .7, s * .32, s * .25, c, n, dark, a);
+      }
+      this.blob(x, y, s, s * .74, c, n, skin, a);
+      this.blob(x + c * s * .15, y + n * s * .15, s * .55, s * .28, c, n, belly, a * .7);
+      const blink = sin(t * .9 + o.a * 5) > .97;
+      for (const side of [-1, 1]) {
+        const ex = x + c * s * .72 - n * side * s * .45, ey = y + n * s * .72 + c * side * s * .45;
+        this.blob(ex, ey, s * .3, s * .3, 1, 0, blink ? dark : belly, 1);
+        if (!blink) this.put(ex, ey, 20, 22, 12, 1, DOT);
+      }
+    }
+
+    /** A turned ellipse; with no colour it only darkens. */
+    blob(cx, cy, rx, ry, c, s, col, a) {
+      const r = max(rx, ry) + 1;
+      for (let y = (cy - r) | 0; y <= ((cy + r) | 0); y++) for (let x = (cx - r) | 0; x <= ((cx + r) | 0); x++) {
+        const dx = x - cx, dy = y - cy, u = (dx * c + dy * s) / rx, v = (-dx * s + dy * c) / ry;
+        if (u * u + v * v > 1) continue;
+        if (!col) this.shade(x, y, a);
+        else { const l = 1.12 - (u * u + v * v) * .28; this.put(x, y, col[0] * l, col[1] * l, col[2] * l, a, DOT); }
+      }
+    }
+
+    // ---- wakes and what the koi do together
+
+    /** A faint fan of light behind the tail, along where the koi has just been. */
+    wake(f) {
+      const a = (1 - f.e) * (1 - f.depth) * clamp(f.sp / 5, 0, 1);
+      if (a <= .05) return;
+      const from = f.len * 1.1, to = f.len * 2.2;
+      let run = 0;
+      for (let i = 1; i < f.trail.length && run < to; i++) {
+        const [x, y] = f.trail[i], dx = f.trail[i - 1][0] - x, dy = f.trail[i - 1][1] - y, l = hypot(dx, dy);
+        run += l;
+        if (run < from || l === 0) continue;
+        const k = (run - from) / (to - from), spread = f.w * (.5 + k * 1.7);
+        if (k >= 1 || (i + (this.t * 4 | 0)) % 3 === 0) continue;
+        for (let side = -1; side <= 1; side++) {
+          const px = x - dy / l * side * spread, py = y + dx / l * side * spread;
+          this.put(px, py, 196, 238, 204, (side === 0 ? .2 : .42) * a * (1 - k), DOT);
+          if (side !== 0 && k < .6 && px >= 0 && py >= 0 && px < this.cols && py < this.rows) this.shp[(py | 0) * this.cols + (px | 0)] = DOT;
+        }
+      }
+    }
+
+    free(f) { return !f.under && f.e < .1 && !(this.food && f.called) && !(this.duo && f.led); }
+    lead(f, x, y, turn, speed) { f.led = true; f.leadX = x; f.leadY = y; f.leadTurn = turn; f.leadSpeed = speed; }
+
+    interact(dt) {
+      const u = this.unit, t = this.t;
+      if (this.act === 0) {
+        if (t < this.nextAct || this.food || (this.duo && this.dancing)) return;
+        let best = u * .8;
+        for (const a of this.fish) for (const b of this.fish) {
+          if (a === b || !this.free(a) || !this.free(b)) continue;
+          const d = hypot(a.x - b.x, a.y - b.y) + cos(a.a - b.a) * u * .15;   // prefer head on
+          if (d < best) { best = d; this.actA = a; this.actB = b; }
+        }
+        if (best >= u * .8) return;
+        const a = this.actA, b = this.actB;
+        this.act = Math.random() < .65 ? 1 : 4;
+        this.actT = 0; this.bumps = 0;
+        this.actX = clamp((a.x + b.x) / 2, u * .15, this.cols - u * .15);
+        this.actY = clamp((a.y + b.y) / 2, u * .15, this.rows - u * .15);
+        this.actAng = atan2(b.y - a.y, b.x - a.x);
+      }
+      const a = this.actA, b = this.actB;
+      this.actT += dt;
+      if (this.food) { this.act = 0; this.nextAct = t + 8; return; }
+      const ux = cos(this.actAng), uy = sin(this.actAng), gap = a.w * .8;
+      if (this.act === 1) {   // swim up until nose to nose
+        const ax = this.actX - ux * gap, ay = this.actY - uy * gap, bx = this.actX + ux * gap, by = this.actY + uy * gap;
+        const da = hypot(a.x - ax, a.y - ay), db = hypot(b.x - bx, b.y - by);
+        this.lead(a, ax, ay, 3, clamp(da, 0, a.base * 1.2)); this.lead(b, bx, by, 3, clamp(db, 0, b.base * 1.2));
+        if (da < 3.5 && db < 3.5) { this.act = 2; this.actT = 0; }
+        else if (this.actT > 9) this.act = 0;
+      } else if (this.act === 2) {   // three little bumps
+        const at = atan2(b.y - a.y, b.x - a.x);
+        a.a += atan2(sin(at - a.a), cos(at - a.a)) * dt * 5;
+        b.a += atan2(sin(at + 3.1416 - b.a), cos(at + 3.1416 - b.a)) * dt * 5;
+        a.held = b.held = true;
+        const s = sin(3.1416 * this.actT / .8);
+        a.nudge = b.nudge = -s * s * u * .045;
+        if (this.actT >= .8 * (this.bumps + 1)) { this.bumps++; this.splash((a.x + b.x) / 2, (a.y + b.y) / 2, 3, 1); }
+        if (this.bumps >= 3) {
+          this.act = 3; this.actT = 0;
+          this.actX = (a.x + b.x) / 2; this.actY = (a.y + b.y) / 2; this.actAng = atan2(a.y - this.actY, a.x - this.actX);
+        }
+      } else if (this.act === 3) {   // then once around each other
+        const an = this.actAng + this.actT * 1.15 + .8, r = u * .11;
+        this.lead(a, this.actX + cos(an) * r, this.actY + sin(an) * r, 3.2, a.base * 1.6);
+        this.lead(b, this.actX - cos(an) * r, this.actY - sin(an) * r, 3.2, b.base * 1.6);
+        if (this.actT > 5.5) this.act = 0;
+      } else {   // follow the leader
+        const p = a.trail[min(89, a.len * 1.1 | 0)];
+        this.lead(b, p[0], p[1], 2, a.sp * 1.6 + clamp(hypot(b.x - a.x, b.y - a.y) - a.len, -3, 4));
+        if (this.actT > 11) this.act = 0;
+      }
+      if (this.act === 0) { this.nextAct = t + rand(7, 15); a.way = b.way = null; }
     }
 
     pack() {
