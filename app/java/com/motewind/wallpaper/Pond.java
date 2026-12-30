@@ -21,7 +21,8 @@ final class Pond {
     float tr = 1f, tg = 1f, tb = 1f;   // tint of whatever is being painted
     boolean duo;
     int kind;                                  // 0 open pond, 1 yin and yang, 2 flamingo lake
-    Lake lake;                       // yin and yang: two koi circling in a round pool
+    Lake lake;
+    Mara mara;                       // yin and yang: two koi circling in a round pool
     // what two koi are doing with each other: 0 nothing, 1 coming together, 2 bumping, 3 circling, 4 following
     int act, bumps;
     Fish actA, actB;
@@ -104,14 +105,19 @@ final class Pond {
         bubbles.clear(); queue.clear(); food = false;
         toads.clear(); act = 0; nextAct = t + 7; together = 0; dancing = false; phaseEnd = t;
         if (duo) { layoutDuo(); return; }
-        if (kind == 2) {
+        if (kind >= 2) {
             for (int i = 0; i < Math.round(cols * rows / 1400f); i++) {
                 Bit p = new Bit();
                 p.x = rand(0, cols); p.y = rand(0, rows); p.a = rand(0, 7); p.s = rand(.6f, 1.4f);
                 flies.add(p);
             }
-            if (lake == null) lake = new Lake(this);
-            lake.layout();
+            if (kind == 2) {
+                if (lake == null) lake = new Lake(this);
+                lake.layout();
+            } else {
+                if (mara == null) mara = new Mara(this);
+                mara.layout();
+            }
             return;
         }
         float u = unit, W = cols, R = rows;
@@ -215,6 +221,7 @@ final class Pond {
 
     void tap(float x, float y) {
         if (kind == 2) { splash(x, y, 3.5f, 1.4f); lake.tap(x, y); return; }
+        if (kind == 3) { splash(x, y, 3.5f, 1.4f); mara.tap(x, y); return; }
         splash(x, y, 4.5f, 2.2f);
         later(.28f, x, y, 3.5f, 1.3f, null);
         later(.6f, x, y, 3f, .7f, null);
@@ -241,6 +248,7 @@ final class Pond {
     void greet() {
         if (cols == 0) return;
         if (kind == 2) { lake.greet(); return; }
+        if (kind == 3) { mara.greet(); return; }
         splash(cols * .5f, rows * .55f, 4.5f, 2f);
     }
 
@@ -265,8 +273,8 @@ final class Pond {
         t += dt;
         float byClock = hour >= 12 ? clamp(hour - 17.75f, 0, 1) : 1 - clamp(hour - 5.75f, 0, 1);
         night = look == 1 ? 0 : look == 2 ? 1 : byClock;
-        if (kind == 2) {
-            lake.update(dt);
+        if (kind >= 2) {
+            if (kind == 2) lake.update(dt); else mara.update(dt);
             pack();
             return;
         }
@@ -388,7 +396,7 @@ final class Pond {
     // ---- ripples: a small height field
 
     void splash(float x, float y, final float rad, float strength) {
-        final float amp = kind == 2 ? strength * .5f : strength;    // the lake is calmer
+        final float amp = kind >= 2 ? strength * .5f : strength;    // the lake is calmer
         disc(x, y, rad, new Brush() {
             @Override void at(int cx, int cy, float dx, float dy) {
                 if (cx > 0 && cy > 0 && cx < cols - 1 && cy < rows - 1) {

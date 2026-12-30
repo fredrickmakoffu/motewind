@@ -16,7 +16,7 @@ gvao = ctx.vertex_array(gprog, [])
 _tex = {}
 _fbo = {}
 _classes = tempfile.mkdtemp()
-subprocess.run(['javac','-nowarn','-d',_classes, *[str(ROOT/'app/java/com/motewind/wallpaper'/f) for f in ('Options.java','Flow.java','Murals.java','Hazes.java','Pond.java','Lake.java','Scene.java','ClipScript.java')],
+subprocess.run(['javac','-nowarn','-d',_classes, *[str(ROOT/'app/java/com/motewind/wallpaper'/f) for f in ('Options.java','Flow.java','Murals.java','Hazes.java','Pond.java','Lake.java','Mara.java','Scene.java','ClipScript.java')],
                 str(ROOT/'tools/sim/com/motewind/wallpaper/Sim.java')], check=True, capture_output=True)
 
 class Sim:

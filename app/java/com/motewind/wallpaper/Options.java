@@ -25,7 +25,7 @@ class Options {
     static final String[] PACE_NAMES = {"Calm (in 4, out 6)", "Box (4, 4, 4, 4)", "Even (in 5, out 5)"};
     static final String[] STYLE_NAMES = {"Dust", "Ink in water", "Mural", "Haze", "Pond"};
     static final String[] POND_NAMES = {"Follows the clock", "Warm day", "Night"};
-    static final String[] POND_KIND_NAMES = {"Open pond", "Yin and yang", "Flamingo lake"};
+    static final String[] POND_KIND_NAMES = {"Open pond", "Yin and yang", "Flamingo lake", "Mara crossing"};
     static final String[] TOAD_NAMES = {"None", "One", "A few"};
     static final float[] EDGE = {0f, 0.16f, 0.26f};
     static final String[] EDGE_NAMES = {"Off", "Faint", "Soft"};
