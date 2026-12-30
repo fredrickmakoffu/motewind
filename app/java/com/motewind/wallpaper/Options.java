@@ -23,9 +23,9 @@ class Options {
     /** Seconds: inhale, hold, exhale, hold. */
     static final float[][] PACES = {{4, 0, 6, 0}, {4, 4, 4, 4}, {5, 0, 5, 0}};
     static final String[] PACE_NAMES = {"Calm (in 4, out 6)", "Box (4, 4, 4, 4)", "Even (in 5, out 5)"};
-    static final String[] STYLE_NAMES = {"Dust", "Ink in water", "Mural", "Haze", "Koi pond"};
+    static final String[] STYLE_NAMES = {"Dust", "Ink in water", "Mural", "Haze", "Pond"};
     static final String[] POND_NAMES = {"Follows the clock", "Warm day", "Night"};
-    static final String[] POND_KIND_NAMES = {"Open pond", "Yin and yang"};
+    static final String[] POND_KIND_NAMES = {"Open pond", "Yin and yang", "Flamingo lake"};
     static final float[] EDGE = {0f, 0.16f, 0.26f};
     static final String[] EDGE_NAMES = {"Off", "Faint", "Soft"};
     static final String[] CHARGE_NAMES = {"While charging", "Always show battery level", "Off"};

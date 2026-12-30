@@ -23,7 +23,7 @@ const Pond = (() => {
       this.t = 0; this.acc = 0; this.night = 0; this.nextDrip = 4; this.key = '';
       this.tr = this.tg = this.tb = 1; this.food = null; this.finger = null;
       this.fish = []; this.queue = [];
-      this.duo = false; this.toads = []; this.pads = []; this.act = 0;
+      this.duo = false; this.kind = 0; this.lake = null; this.toads = []; this.pads = []; this.act = 0;
     }
 
     /** Lays the pond out for a surface in pixels; density is pixels per logical pixel. */
@@ -48,6 +48,14 @@ const Pond = (() => {
       this.bubbles = []; this.queue = []; this.food = null;
       this.toads = []; this.act = 0; this.nextAct = this.t + 7; this.together = 0; this.dancing = false; this.phaseEnd = this.t;
       if (this.duo) { this.layoutDuo(); return; }
+      if (this.kind === 2) {
+        this.fish = []; this.pads = [];
+        this.flies = [];
+        for (let i = 0; i < round(W * R / 1400); i++) this.flies.push({ x: rand(0, W), y: rand(0, R), a: rand(0, 7), s: rand(.6, 1.4) });
+        this.lake = this.lake || new Lake(this);
+        this.lake.layout();
+        return;
+      }
       // Plants hug the corners and edges so the middle stays open water.
       this.pads = [];
       const pad = (x, y, r, n) => this.pads.push({ x, y, r: r * u, n, p: rand(0, 7), ox: 0, oy: 0, vx: 0, vy: 0 });
@@ -115,6 +123,7 @@ const Pond = (() => {
     tap(x, y) {
       this.splash(x, y, 4.5, 2.2);
       this.later(.28, x, y, 3.5, 1.3); this.later(.6, x, y, 3, .7);
+      if (this.kind === 2) { this.lake.tap(x, y); return; }
       const u = this.unit;
       for (const o of this.toads) if (hypot(o.x - x, o.y - y) < u * .12 && o.hop < 0) this.hop(o);
       for (const p of this.pads) {   // the pads drift away from the finger
@@ -126,17 +135,18 @@ const Pond = (() => {
       for (const f of this.fish) f.called = false;
       [...this.fish].sort((a, b) => hypot(a.x - x, a.y - y) - hypot(b.x - x, b.y - y)).slice(0, 3).forEach((f) => { f.called = true; });
     }
-    greet() { if (this.cols) this.splash(this.cols * .5, this.rows * .55, 4.5, 2); }
+    greet() { if (this.cols && this.kind === 2) this.lake.greet(); else if (this.cols) this.splash(this.cols * .5, this.rows * .55, 4.5, 2); }
     later(wait, x, y, rad, amp, f) { this.queue.push({ at: this.t + wait, x, y, rad, amp, f }); }
 
     /** hour is local time of day; look is 0 by the clock, 1 warm day, 2 night. */
-    update(dt, hour, look, yinYang) {
+    update(dt, hour, look, pondKind) {
       if (!this.cols) return;
-      if (yinYang !== this.duo) { this.duo = yinYang; this.hA.fill(0); this.hB.fill(0); this.layout(); }
+      if (pondKind !== this.kind) { this.kind = pondKind; this.duo = pondKind === 1; this.hA.fill(0); this.hB.fill(0); this.layout(); }
       this.t += dt;
       const t = this.t;
       const byClock = hour >= 12 ? clamp(hour - 17.75, 0, 1) : 1 - clamp(hour - 5.75, 0, 1);
       this.night = look === 1 ? 0 : look === 2 ? 1 : byClock;
+      if (this.kind === 2) { this.lake.update(dt); this.pack(); return; }
       const g = this.finger;
       if (g && g.press && !g.held && t - g.at > .6 && hypot(g.x - g.x0, g.y - g.y0) < 6) { g.held = true; this.tap(g.x, g.y); }
       if (this.food && t - this.food.at > 7) {
@@ -147,11 +157,7 @@ const Pond = (() => {
       if (this.duo) this.dance(dt);
       this.interact(dt);
       for (const f of this.fish) this.steer(f, dt);
-      this.queue = this.queue.filter((q) => {
-        if (t < q.at) return true;
-        this.splash(q.f ? q.f.x : q.x, q.f ? q.f.y : q.y, q.rad, q.amp);
-        return false;
-      });
+      this.runQueue();
       if (t > this.nextDrip) {   // a drop from the willow now and then
         this.splash(rand(.1, .9) * this.cols, rand(.1, .9) * this.rows, 2.5, rand(.5, 1));
         this.nextDrip = t + rand(3, 8);
@@ -239,6 +245,7 @@ const Pond = (() => {
 
     // ---- ripples: a small height field
     splash(x, y, rad, amp) {
+      if (this.kind === 2) amp *= .5;   // the lake is calmer
       const { cols, rows, hA } = this;
       this.disc(x, y, rad, (cx, cy, dx, dy) => {
         if (cx > 0 && cy > 0 && cx < cols - 1 && cy < rows - 1) hA[cy * cols + cx] -= amp * .5 * (1 + cos(Math.PI * hypot(dx, dy) / rad));
@@ -716,6 +723,15 @@ const Pond = (() => {
         if (this.actT > 11) this.act = 0;
       }
       if (this.act === 0) { this.nextAct = t + rand(7, 15); a.way = b.way = null; }
+    }
+
+    runQueue() {
+      const t = this.t;
+      this.queue = this.queue.filter((q) => {
+        if (t < q.at) return true;
+        this.splash(q.f ? q.f.x : q.x, q.f ? q.f.y : q.y, q.rad, q.amp);
+        return false;
+      });
     }
 
     pack() {

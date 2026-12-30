@@ -14,7 +14,8 @@ The grain shaders in `app/assets` are shared by both. Run `python3 tools/gen_mur
 
 ## Looks
 
-Koi pond (both apps): a dot-matrix pond with koi that swim, dive and surface in a trail of bubbles. Tap or click and
+Pond (both apps), with Flamingo lake (`Lake.java`, `desktop/web/lake.js`: a soda lake where flamingos wade,
+feed, march and take off when tapped) alongside the koi ponds: a dot-matrix pond with koi that swim, dive and surface in a trail of bubbles. Tap or click and
 the nearest koi come over. Light follows the clock (warm day, night with fireflies) or can be fixed. Phones, tablets
 and desktops each get their own number, size and speed of fish. A second pond, Yin and yang, has two koi (white with a black
 spot, black with a white spot) that circle each other in open water among drifting lily pads and hopping toads.

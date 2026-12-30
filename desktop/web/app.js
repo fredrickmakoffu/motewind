@@ -4,7 +4,7 @@
   const params = new URLSearchParams(location.search);
   const KEY = 'motewind-desktop';
   const LIMITS = { density: 3, speed: 3, glow: 3, grain: 3, fps: 2, feel: 3, shuffle: 3, palette: 10,
-                   shape: 6, wake: 1, edge: 2, back: 4, backAmt: 2, mural: MURALS.names.length - 1, haze: HAZES.names.length - 1, style: 4, pond: 2, pondKind: 1 };
+                   shape: 6, wake: 1, edge: 2, back: 4, backAmt: 2, mural: MURALS.names.length - 1, haze: HAZES.names.length - 1, style: 4, pond: 1, pondKind: 2 };
   const wallNow = () => Math.floor((Date.now() - new Date().getTimezoneOffset() * 60000) / 1000);
   const cleanOptions = (raw) => {
     const out = {};
@@ -141,7 +141,7 @@
     reset.onclick = () => { Object.assign(o, Options.defaults()); save(); build(); };
     more.appendChild(reset); panel.appendChild(more);
     const hint = document.createElement('p'); hint.className = 'hint';
-    hint.textContent = o.style === 4 ? 'Click the water and the nearest koi come to look. F for full screen, S for this panel. Changes update your live wallpaper.' : 'Move to part the dust, hold to gather it. F for full screen, S for this panel. Changes update your live wallpaper.';
+    hint.textContent = o.style === 4 ? 'Click the water and the animals respond. F for full screen, S for this panel. Changes update your live wallpaper.' : 'Move to part the dust, hold to gather it. F for full screen, S for this panel. Changes update your live wallpaper.';
     panel.appendChild(hint);
   }
   build();
