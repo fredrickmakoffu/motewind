@@ -172,7 +172,6 @@ const Pond = (() => {
       for (this.acc = min(this.acc + dt, .1); this.acc >= 1 / 31; this.acc -= 1 / 31) this.ripple();
       this.water();
       if (this.duo) this.halo();
-      for (const f of this.fish) this.wake(f);
       // deepest first, so shallower koi pass over them
       [...this.fish].sort((a, b) => b.e + b.depth - a.e - a.depth).forEach((f) => this.koi(f));
       this.refract();
@@ -673,38 +672,6 @@ const Pond = (() => {
     // ---- wakes and what the koi do together
 
     /** A faint fan of light behind the tail, along where the koi has just been. */
-    /** Two soft ridges spread behind a swimming koi, each lit on top and shadowed below. */
-    wake(f) {
-      const a = (1 - f.e) * (1 - f.depth) * clamp(f.sp / 3, 0, 1);
-      if (a <= .05) return;
-      const from = f.len * .9, to = f.len * 2.7;
-      let run = 0, drawn = 0;
-      for (let i = 1; i < f.trail.length && run < to; i++) {
-        const [x, y] = f.trail[i], dx = f.trail[i - 1][0] - x, dy = f.trail[i - 1][1] - y, l = hypot(dx, dy);
-        run += l;
-        if (run < from || l === 0 || run - drawn < 1) continue;
-        drawn = run;
-        const k = (run - from) / (to - from);
-        if (k >= 1) break;
-        const spread = f.w * (.45 + k * 1.9), fade = a * (1 - k) * min(1, k * 6), swell = .75 + .25 * sin(run * .7 - this.t * 5);
-        for (let side = -1; side <= 1; side += 2) this.crest(x - dy / l * side * spread, y + dx / l * side * spread, .95 * fade * swell);
-        // now and then a faint arc bridges the two, drifting back
-        let beat = (run - this.t * 7) % 15;
-        if (beat < 0) beat += 15;
-        if (beat < 1.1 && k > .15) {
-          for (let q = -.75; q <= .75; q += .9 / max(2, spread)) {
-            const back = q * q * spread * .6;
-            this.crest(x - dy / l * q * spread - dx / l * back, y + dx / l * q * spread - dy / l * back, .34 * fade);
-          }
-        }
-      }
-    }
-
-    crest(x, y, a) {
-      if (x < 0 || y < 0 || x >= this.cols - 1 || y >= this.rows - 2) return;
-      this.put(x, y, 222, 250, 226, a, DOT);
-      this.shade(x | 0, (y | 0) + 1, 1 - a * .55);
-    }
 
     free(f) { return !f.under && f.e < .1 && !(this.food && f.called) && !(this.duo && f.led); }
     lead(f, x, y, turn, speed) { f.led = true; f.leadX = x; f.leadY = y; f.leadTurn = turn; f.leadSpeed = speed; }
@@ -737,23 +704,20 @@ const Pond = (() => {
         this.lead(a, ax, ay, 3, clamp(da, 0, a.base * 1.2)); this.lead(b, bx, by, 3, clamp(db, 0, b.base * 1.2));
         if (da < 3.5 && db < 3.5) { this.act = 2; this.actT = 0; }
         else if (this.actT > 9) this.act = 0;
-      } else if (this.act === 2) {   // three little bumps
+      } else if (this.act === 2) {   // one slow touch, nose to nose
         const at = atan2(b.y - a.y, b.x - a.x);
-        a.a += atan2(sin(at - a.a), cos(at - a.a)) * dt * 5;
-        b.a += atan2(sin(at + 3.1416 - b.a), cos(at + 3.1416 - b.a)) * dt * 5;
+        a.a += atan2(sin(at - a.a), cos(at - a.a)) * dt * 3;
+        b.a += atan2(sin(at + 3.1416 - b.a), cos(at + 3.1416 - b.a)) * dt * 3;
         a.held = b.held = true;
-        const s = sin(3.1416 * this.actT / .8);
+        const s = sin(3.1416 * min(1, this.actT / 1.8));
         a.nudge = b.nudge = -s * s * u * .045;
-        if (this.actT >= .8 * (this.bumps + 1)) { this.bumps++; this.splash((a.x + b.x) / 2, (a.y + b.y) / 2, 3, 1); }
-        if (this.bumps >= 3) {
-          this.act = 3; this.actT = 0;
-          this.actX = (a.x + b.x) / 2; this.actY = (a.y + b.y) / 2; this.actAng = atan2(a.y - this.actY, a.x - this.actX);
-        }
-      } else if (this.act === 3) {   // then once around each other
-        const an = this.actAng + this.actT * 1.15 + .8, r = u * .11;
-        this.lead(a, this.actX + cos(an) * r, this.actY + sin(an) * r, 3.2, a.base * 1.6);
-        this.lead(b, this.actX - cos(an) * r, this.actY - sin(an) * r, 3.2, b.base * 1.6);
-        if (this.actT > 5.5) this.act = 0;
+        if (this.bumps === 0 && this.actT >= .9) { this.bumps = 1; this.splash((a.x + b.x) / 2, (a.y + b.y) / 2, 3, .8); }
+        if (this.actT >= 1.8) { this.act = 3; this.actT = 0; this.actX = (a.x + b.x) / 2; this.actY = (a.y + b.y) / 2; }
+      } else if (this.act === 3) {   // then past each other and on their way
+        const px = -uy * u * .12, py = ux * u * .12, far = u * .3;
+        this.lead(a, this.actX + ux * far + px, this.actY + uy * far + py, 2.6, a.base);
+        this.lead(b, this.actX - ux * far - px, this.actY - uy * far - py, 2.6, b.base);
+        if (this.actT > 2.5) this.act = 0;
       } else {   // follow the leader
         const p = a.trail[min(89, a.len * 1.1 | 0)];
         this.lead(b, p[0], p[1], 2, a.sp * 1.6 + clamp(hypot(b.x - a.x, b.y - a.y) - a.len, -3, 4));

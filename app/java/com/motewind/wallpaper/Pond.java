@@ -286,7 +286,6 @@ final class Pond {
         for (acc = Math.min(acc + dt, .1f); acc >= 1 / 31f; acc -= 1 / 31f) ripple();
         water();
         if (duo) halo();
-        for (Fish f : fish) wake(f);
         // deepest first, so shallower koi pass over them
         ArrayList<Fish> order = new ArrayList<Fish>(fish);
         java.util.Collections.sort(order, new java.util.Comparator<Fish>() {
@@ -949,41 +948,6 @@ final class Pond {
     // ---- wakes and what the koi do together
 
     /** A faint fan of light behind the tail, along where the koi has just been. */
-    /** Two soft ridges spread behind a swimming koi, each lit on top and shadowed below. */
-    void wake(Fish f) {
-        float a = (1 - f.e) * (1 - f.depth) * clamp(f.sp / 3, 0, 1);
-        if (a <= .05f) return;
-        float run = 0, drawn = 0, from = f.len * .9f, to = f.len * 2.7f;
-        for (int i = 1; i < 90 && run < to; i++) {
-            float x = f.trail[i * 2], y = f.trail[i * 2 + 1], dx = f.trail[i * 2 - 2] - x, dy = f.trail[i * 2 - 1] - y, l = len(dx, dy);
-            run += l;
-            if (run < from || l == 0 || run - drawn < 1) continue;
-            drawn = run;
-            float k = (run - from) / (to - from);
-            if (k >= 1) break;
-            float spread = f.w * (.45f + k * 1.9f), fade = a * (1 - k) * Math.min(1, k * 6);
-            float swell = .75f + .25f * sin(run * .7f - t * 5);
-            for (int side = -1; side <= 1; side += 2) {
-                float px = x - dy / l * side * spread, py = y + dx / l * side * spread;
-                crest(px, py, .95f * fade * swell);
-            }
-            // now and then a faint arc bridges the two, drifting back
-            float beat = (run - t * 7) % 15;
-            if (beat < 0) beat += 15;
-            if (beat < 1.1f && k > .15f) {
-                for (float q = -.75f; q <= .75f; q += .9f / Math.max(2, spread)) {
-                    float back = q * q * spread * .6f;
-                    crest(x - dy / l * q * spread - dx / l * back, y + dx / l * q * spread - dy / l * back, .34f * fade);
-                }
-            }
-        }
-    }
-
-    void crest(float x, float y, float a) {
-        if (x < 0 || y < 0 || x >= cols - 1 || y >= rows - 2) return;
-        put(x, y, 222, 250, 226, a, DOT);
-        shade((int) x, (int) y + 1, 1 - a * .55f);
-    }
 
     boolean free(Fish f) { return !f.under && f.e < .1f && !(food && f.called) && !(duo && f.led); }
 
@@ -1017,20 +981,20 @@ final class Pond {
             lead(a, ax, ay, 3f, clamp(da, 0, a.base * 1.2f)); lead(b, bx, by, 3f, clamp(db, 0, b.base * 1.2f));
             if (da < 3.5f && db < 3.5f) { act = 2; actT = 0; }
             else if (actT > 9) act = 0;
-        } else if (act == 2) {                           // three little bumps
+        } else if (act == 2) {                           // one slow touch, nose to nose
             float at = (float) Math.atan2(b.y - a.y, b.x - a.x);
-            a.a += (float) Math.atan2(sin(at - a.a), cos(at - a.a)) * dt * 5;
-            b.a += (float) Math.atan2(sin(at + 3.1416f - b.a), cos(at + 3.1416f - b.a)) * dt * 5;
+            a.a += (float) Math.atan2(sin(at - a.a), cos(at - a.a)) * dt * 3;
+            b.a += (float) Math.atan2(sin(at + 3.1416f - b.a), cos(at + 3.1416f - b.a)) * dt * 3;
             a.held = b.held = true;
-            float s = sin(3.1416f * actT / .8f);
+            float s = sin(3.1416f * Math.min(1, actT / 1.8f));
             a.nudge = b.nudge = -s * s * unit * .045f;
-            if (actT >= .8f * (bumps + 1)) { bumps++; splash((a.x + b.x) / 2, (a.y + b.y) / 2, 3, 1f); }
-            if (bumps >= 3) { act = 3; actT = 0; actX = (a.x + b.x) / 2; actY = (a.y + b.y) / 2; actAng = (float) Math.atan2(a.y - actY, a.x - actX); }
-        } else if (act == 3) {                           // then once around each other
-            float an = actAng + actT * 1.15f + .8f, r = unit * .11f;
-            lead(a, actX + cos(an) * r, actY + sin(an) * r, 3.2f, a.base * 1.6f);
-            lead(b, actX - cos(an) * r, actY - sin(an) * r, 3.2f, b.base * 1.6f);
-            if (actT > 5.5f) act = 0;
+            if (bumps == 0 && actT >= .9f) { bumps = 1; splash((a.x + b.x) / 2, (a.y + b.y) / 2, 3, .8f); }
+            if (actT >= 1.8f) { act = 3; actT = 0; actX = (a.x + b.x) / 2; actY = (a.y + b.y) / 2; }
+        } else if (act == 3) {                           // then past each other and on their way
+            float px = -uy * unit * .12f, py = ux * unit * .12f, far = unit * .3f;
+            lead(a, actX + ux * far + px, actY + uy * far + py, 2.6f, a.base);
+            lead(b, actX - ux * far - px, actY - uy * far - py, 2.6f, b.base);
+            if (actT > 2.5f) act = 0;
         } else {                                         // follow the leader
             int i = (int) Math.min(89, a.len * 1.1f);
             lead(b, a.trail[i * 2], a.trail[i * 2 + 1], 2f, a.sp * 1.6f + clamp(len(b.x - a.x, b.y - a.y) - a.len, -3, 4));
