@@ -121,9 +121,9 @@ const Pond = (() => {
       if (g && g.press && !g.held && hypot(g.x - g.x0, g.y - g.y0) < 6) this.tap(g.x0, g.y0);
     }
     tap(x, y) {
+      if (this.kind === 2) { this.splash(x, y, 3.5, 1.4); this.lake.tap(x, y); return; }
       this.splash(x, y, 4.5, 2.2);
       this.later(.28, x, y, 3.5, 1.3); this.later(.6, x, y, 3, .7);
-      if (this.kind === 2) { this.lake.tap(x, y); return; }
       const u = this.unit;
       for (const o of this.toads) if (hypot(o.x - x, o.y - y) < u * .12 && o.hop < 0) this.hop(o);
       for (const p of this.pads) {   // the pads drift away from the finger

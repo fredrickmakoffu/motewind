@@ -213,10 +213,10 @@ final class Pond {
     }
 
     void tap(float x, float y) {
+        if (kind == 2) { splash(x, y, 3.5f, 1.4f); lake.tap(x, y); return; }
         splash(x, y, 4.5f, 2.2f);
         later(.28f, x, y, 3.5f, 1.3f, null);
         later(.6f, x, y, 3f, .7f, null);
-        if (kind == 2) { lake.tap(x, y); return; }
         for (Toad o : toads) if (len(o.x - x, o.y - y) < unit * .12f && o.hop < 0) hop(o);
         for (Pad p : pads) {                                   // the pads drift away from the finger
             float dx = p.x + p.ox - x, dy = p.y + p.oy - y, d = len(dx, dy);
