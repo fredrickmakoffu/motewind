@@ -78,6 +78,10 @@ public class SettingsActivity extends Activity {
         if (o.style == 4) {
             label("Pond");
             chips("pondKind", Options.POND_KIND_NAMES, o.pondKind);
+            if (o.pondKind == 1) {
+                label("Toads");
+                chips("toads", Options.TOAD_NAMES, o.toads);
+            }
             label("Light");
             chips("pond", Options.POND_NAMES, o.pond);
         } else {
@@ -239,7 +243,7 @@ public class SettingsActivity extends Activity {
                 @Override public void onClick(View v) {
                     save(key, index);
                     for (int j = 0; j < pills.length; j++) paintPill(pills[j], j == index);
-                    if (key.equals("style")) recreate();      // the shape row depends on the style
+                    if (key.equals("style") || key.equals("pondKind")) recreate();      // the shape row depends on the style
                 }
             });
             pills[i] = t;

@@ -124,6 +124,7 @@
     if (o.style === 3) panel.appendChild(select('Composition', 'haze', HAZES.names));
     if (o.style === 0) panel.appendChild(select('Shape', 'shape', Options.SHAPE_NAMES));
     if (o.style === 4) panel.append(select('Pond', 'pondKind', Options.POND_KIND_NAMES), select('Light', 'pond', Options.POND_NAMES));
+    if (o.style === 4 && o.pondKind === 1) panel.append(select('Toads', 'toads', Options.TOAD_NAMES));
     else {
       panel.appendChild(select('Colour', 'palette', Options.PALETTE_NAMES));
       panel.appendChild(select('Grain', 'grain', Options.GRAIN_NAMES));

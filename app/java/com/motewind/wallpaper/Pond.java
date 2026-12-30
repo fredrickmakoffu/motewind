@@ -41,7 +41,7 @@ final class Pond {
         final float[] trail = new float[180];
     }
     static final class Pad { float x, y, r, n, p, ox, oy, vx, vy; }
-    static final class Toad { float x, y, fx, fy, tx, ty, a, hop = -1, wait, dur; int pad = -1, to = -1; }
+    static final class Toad { float x, y, fx, fy, tx, ty, a, hop = -1, wait, dur; int pad = -1, to = -1, coat; }
     static final class Bit { float x, y, vx, vy, a, s; }
     static final class Bubble { float x, y, wait, age, life, r, p; }
     static final class Drop { float at, x, y, rad, amp; Fish f; }
@@ -49,6 +49,7 @@ final class Pond {
     final ArrayList<Fish> fish = new ArrayList<Fish>();
     final ArrayList<Pad> pads = new ArrayList<Pad>();
     final ArrayList<Toad> toads = new ArrayList<Toad>();
+    int toadChoice = 1, stocked = -1;          // 0 none, 1 one, 2 a few
     final ArrayList<float[]> strands = new ArrayList<float[]>();
     final ArrayList<float[]> lotuses = new ArrayList<float[]>();
     final ArrayList<Bit> petals = new ArrayList<Bit>();
@@ -300,6 +301,7 @@ final class Pond {
         tint(.5f, .5f, .85f, 1f);
         for (float[] l : lotuses) lotus(l[0], l[1], l[2]);
         tint(.55f, .65f, .8f, 1f);
+        if (duo && stocked != toadChoice) { stockToads(); stocked = toadChoice; }
         for (Toad o : toads) toad(o, dt);
         drift(dt);
         tint(.35f, .55f, .7f, 1f);
@@ -762,14 +764,8 @@ final class Pond {
             }
             fish.add(f);
         }
-        int count = screen == 0 ? 2 : screen == 1 ? 3 : 4;
-        for (int i = 0; i < count; i++) {
-            Toad o = new Toad();
-            o.pad = o.to = new int[] {1, 5, 9, 3}[i];
-            o.x = pads.get(o.pad).x; o.y = pads.get(o.pad).y;
-            o.a = rand(0, 6.28f); o.wait = 2 + i * 2.5f;
-            toads.add(o);
-        }
+        stockToads();
+        stocked = toadChoice;
         for (int i = 0; i < Math.round(W * R / 2000f); i++) {
             Bit p = new Bit();
             p.x = rand(0, W); p.y = rand(0, R); p.a = rand(0, 7); p.s = rand(-.5f, .5f);
@@ -863,6 +859,29 @@ final class Pond {
         splash(o.fx, o.fy, 3, .6f);
     }
 
+    static final String[] SIT = {"..ee...ee..", "..ePbbbPe..", "..bbbbbbb..", ".f.bsbsb.f.", ".ffbbsbbff.", "...bbsbb...", ".LLsbbbsLL.", "LLLbbsbbLLL", "LL.bbbbb.LL", "LLf.....fLL", "ff.......ff"};
+    static final String[] LEAP = {"..ee...ee..", "f.ePbbbPe.f", "ffbbbbbbbff", "..fbsbsbf..", "...bbsbb...", "...bbsbb...", "...sbbbs...", "..LbbbbbL..", "..L.....L..", ".LL.....LL.", ".f.......f.", "fff.....fff"};
+    static final int[][][] COATS = {
+        {{158, 116, 66}, {94, 66, 38}, {126, 92, 52}, {186, 150, 96}, {232, 204, 128}},
+        {{92, 168, 62}, {244, 208, 64}, {62, 128, 58}, {240, 138, 48}, {250, 234, 140}},
+        {{62, 150, 176}, {22, 44, 70}, {40, 104, 140}, {150, 214, 210}, {250, 226, 120}},
+        {{214, 82, 48}, {40, 26, 30}, {52, 92, 168}, {120, 168, 224}, {250, 216, 120}}};
+
+    /** One toad to start with; the colours are picked fresh each time. */
+    void stockToads() {
+        toads.clear();
+        int count = toadChoice == 0 ? 0 : toadChoice == 1 ? 1 : screen == 0 ? 3 : 4;
+        int first = (int) rand(0, COATS.length - .01f);
+        for (int i = 0; i < count && !pads.isEmpty(); i++) {
+            Toad o = new Toad();
+            o.pad = o.to = new int[] {5, 1, 9, 3}[i];
+            o.coat = i % 2 == 0 && count > 1 ? 0 : count == 1 ? first : 1 + (first + i) % (COATS.length - 1);
+            o.x = pads.get(o.pad).x; o.y = pads.get(o.pad).y;
+            o.a = rand(0, 6.28f); o.wait = 2 + i * 2.5f;
+            toads.add(o);
+        }
+    }
+
     void toad(Toad o, float dt) {
         float lift = 0;
         if (o.hop >= 0) {
@@ -874,9 +893,9 @@ final class Pond {
             if (o.hop >= 1) {
                 o.hop = -1;
                 o.pad = o.to;
-                splash(o.x, o.y, 4, o.pad < 0 ? 2f : .8f);
-                if (o.pad >= 0) { Pad p = pads.get(o.pad); p.vx += cos(o.a) * unit * .07f; p.vy += sin(o.a) * unit * .07f; o.wait = rand(3, 9); }
-                else { puff(o.x, o.y, 5); o.wait = rand(1.5f, 3); }
+                splash(o.x, o.y, 3, o.pad < 0 ? 1.6f : .6f);
+                if (o.pad >= 0) { Pad p = pads.get(o.pad); p.vx += cos(o.a) * unit * .05f; p.vy += sin(o.a) * unit * .05f; o.wait = rand(3, 9); }
+                else { puff(o.x, o.y, 4); o.wait = rand(1.5f, 3); }
                 lift = 0;
             }
         } else {
@@ -884,29 +903,37 @@ final class Pond {
             o.wait -= dt;
             if (o.wait <= 0) hop(o);
         }
-        final boolean wet = o.hop < 0 && o.pad < 0;
-        final float s = unit * .05f * (1 + lift * .5f), c = cos(o.a), n = sin(o.a), up = lift * unit * .1f;
-        final float x = o.x, y = o.y - up;
-        if (!wet) blob(x + 2, y + up + 3, s, s * .8f, c, n, null, .6f);
-        float stretch = lift, a = wet ? .7f : 1;
-        float[] skin = {176, 138, 48}, dark = {104, 76, 26}, belly = {240, 218, 120};
-        for (int side = -1; side <= 1; side += 2) {
-            // back legs fold beside the body and kick out in the air
-            blob(x - c * s * (.55f + stretch * .9f) - n * side * s * (.85f - stretch * .35f),
-                 y - n * s * (.55f + stretch * .9f) + c * side * s * (.85f - stretch * .35f), s * (.75f + stretch * .3f), s * .3f, c, n, dark, a);
-            blob(x + c * s * .55f - n * side * s * .7f, y + n * s * .55f + c * side * s * .7f, s * .32f, s * .25f, c, n, dark, a);
-        }
-        blob(x, y, s, s * .74f, c, n, skin, a);
-        blob(x + c * s * .15f, y + n * s * .15f, s * .55f, s * .28f, c, n, belly, a * .7f);
-        float blink = sin(t * .9f + o.a * 5) > .97f ? 1 : 0;
-        for (int side = -1; side <= 1; side += 2) {
-            float ex = x + c * s * .72f - n * side * s * .45f, ey = y + n * s * .72f + c * side * s * .45f;
-            blob(ex, ey, s * .3f, s * .3f, 1, 0, blink > 0 ? dark : belly, 1);
-            if (blink == 0) put(ex, ey, 20, 22, 12, 1, DOT);
+        boolean wet = o.hop < 0 && o.pad < 0;
+        // drawn from a little picture, turned to the nearest quarter so it stays crisp
+        float heading = Math.round(o.a / 1.5708f) * 1.5708f;
+        float k = Math.max(1, unit / 120f) * (1 + lift * .35f), up = lift * unit * .08f;
+        String[] art = lift > .15f ? LEAP : SIT;
+        if (!wet) sprite(art, o.x + 2, o.y + 2, heading, k, null, .62f, false);
+        boolean blink = sin(t * .9f + o.a * 5) > .97f;
+        sprite(art, o.x, o.y - up, heading, k, COATS[o.coat], wet ? .75f : 1, blink);
+    }
+
+    /** The picture faces up; heading 0 points it right. */
+    void sprite(String[] art, float cx, float cy, float heading, float k, int[][] coat, float a, boolean blink) {
+        int w = art[0].length(), h = art.length;
+        float c = cos(heading), n = sin(heading);
+        int r = (int) (Math.max(w, h) * k * .5f) + 2, mx = Math.round(cx), my = Math.round(cy);
+        for (int y = -r; y <= r; y++) {
+            for (int x = -r; x <= r; x++) {
+                float ahead = x * c + y * n, side = -x * n + y * c;
+                int col = (int) Math.floor(side / k + w * .5f), row = (int) Math.floor(-ahead / k + h * .5f);
+                if (col < 0 || row < 0 || col >= w || row >= h) continue;
+                char q = art[row].charAt(col);
+                if (q == '.') continue;
+                if (coat == null) { shade(mx + x, my + y, a); continue; }
+                if (q == 'P' && !blink) { put(mx + x, my + y, 18, 20, 14, a, DOT); continue; }
+                int[] rgb = coat[q == 's' ? 1 : q == 'L' ? 2 : q == 'f' ? 3 : q == 'e' ? 4 : 0];
+                float light = 1.08f - (col + row) * .008f;
+                put(mx + x, my + y, rgb[0] * light, rgb[1] * light, rgb[2] * light, a, DOT);
+            }
         }
     }
 
-    /** A turned ellipse; with no colour it only darkens. */
     void blob(float cx, float cy, float rx, float ry, float c, float s, float[] col, float a) {
         float r = Math.max(rx, ry) + 1;
         for (int y = (int) (cy - r); y <= (int) (cy + r); y++) {
@@ -922,22 +949,40 @@ final class Pond {
     // ---- wakes and what the koi do together
 
     /** A faint fan of light behind the tail, along where the koi has just been. */
+    /** Two soft ridges spread behind a swimming koi, each lit on top and shadowed below. */
     void wake(Fish f) {
-        float a = (1 - f.e) * (1 - f.depth) * clamp(f.sp / 5, 0, 1);
+        float a = (1 - f.e) * (1 - f.depth) * clamp(f.sp / 3, 0, 1);
         if (a <= .05f) return;
-        float run = 0, from = f.len * 1.1f, to = f.len * 2.2f;
+        float run = 0, drawn = 0, from = f.len * .9f, to = f.len * 2.7f;
         for (int i = 1; i < 90 && run < to; i++) {
             float x = f.trail[i * 2], y = f.trail[i * 2 + 1], dx = f.trail[i * 2 - 2] - x, dy = f.trail[i * 2 - 1] - y, l = len(dx, dy);
             run += l;
-            if (run < from || l == 0) continue;
-            float k = (run - from) / (to - from), spread = f.w * (.5f + k * 1.7f);
-            if (k >= 1 || (i + (int) (t * 4)) % 3 == 0) continue;
-            for (int side = -1; side <= 1; side++) {
+            if (run < from || l == 0 || run - drawn < 1) continue;
+            drawn = run;
+            float k = (run - from) / (to - from);
+            if (k >= 1) break;
+            float spread = f.w * (.45f + k * 1.9f), fade = a * (1 - k) * Math.min(1, k * 6);
+            float swell = .75f + .25f * sin(run * .7f - t * 5);
+            for (int side = -1; side <= 1; side += 2) {
                 float px = x - dy / l * side * spread, py = y + dx / l * side * spread;
-                put(px, py, 196, 238, 204, (side == 0 ? .2f : .42f) * a * (1 - k), DOT);
-                if (side != 0 && k < .6f && px >= 0 && py >= 0 && px < cols && py < rows) shp[(int) py * cols + (int) px] = DOT;
+                crest(px, py, .95f * fade * swell);
+            }
+            // now and then a faint arc bridges the two, drifting back
+            float beat = (run - t * 7) % 15;
+            if (beat < 0) beat += 15;
+            if (beat < 1.1f && k > .15f) {
+                for (float q = -.75f; q <= .75f; q += .9f / Math.max(2, spread)) {
+                    float back = q * q * spread * .6f;
+                    crest(x - dy / l * q * spread - dx / l * back, y + dx / l * q * spread - dy / l * back, .34f * fade);
+                }
             }
         }
+    }
+
+    void crest(float x, float y, float a) {
+        if (x < 0 || y < 0 || x >= cols - 1 || y >= rows - 2) return;
+        put(x, y, 222, 250, 226, a, DOT);
+        shade((int) x, (int) y + 1, 1 - a * .55f);
     }
 
     boolean free(Fish f) { return !f.under && f.e < .1f && !(food && f.called) && !(duo && f.led); }

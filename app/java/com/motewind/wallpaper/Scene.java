@@ -235,6 +235,7 @@ final class Scene {
             count = 0;
             simulating = false;
             down = false;
+            pond.toadChoice = o.toads;
             pond.update(dt * Options.SPEED[o.speed], (wall % 86400) / 3600f, o.pond, o.pondKind);
             return;
         }

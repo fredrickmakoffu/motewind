@@ -17,13 +17,20 @@ const Pond = (() => {
     return COAT[kind === 0 ? (blot > .25 ? 0 : 1) : kind === 1 ? (blot > .9 ? 2 : 3) : (blot > 1.2 ? 4 : 5)];
   };
 
+  const SIT = ["..ee...ee..", "..ePbbbPe..", "..bbbbbbb..", ".f.bsbsb.f.", ".ffbbsbbff.", "...bbsbb...", ".LLsbbbsLL.", "LLLbbsbbLLL", "LL.bbbbb.LL", "LLf.....fLL", "ff.......ff"];
+  const LEAP = ["..ee...ee..", "f.ePbbbPe.f", "ffbbbbbbbff", "..fbsbsbf..", "...bbsbb...", "...bbsbb...", "...sbbbs...", "..LbbbbbL..", "..L.....L..", ".LL.....LL.", ".f.......f.", "fff.....fff"];
+  const COATS = [
+    [[158, 116, 66], [94, 66, 38], [126, 92, 52], [186, 150, 96], [232, 204, 128]],
+    [[92, 168, 62], [244, 208, 64], [62, 128, 58], [240, 138, 48], [250, 234, 140]],
+    [[62, 150, 176], [22, 44, 70], [40, 104, 140], [150, 214, 210], [250, 226, 120]],
+    [[214, 82, 48], [40, 26, 30], [52, 92, 168], [120, 168, 224], [250, 216, 120]]];
   return class {
     constructor() {
       this.cols = 0; this.rows = 0; this.cell = 8; this.pixels = new Uint8Array(0);
       this.t = 0; this.acc = 0; this.night = 0; this.nextDrip = 4; this.key = '';
       this.tr = this.tg = this.tb = 1; this.food = null; this.finger = null;
       this.fish = []; this.queue = [];
-      this.duo = false; this.kind = 0; this.lake = null; this.toads = []; this.pads = []; this.act = 0;
+      this.duo = false; this.kind = 0; this.toadChoice = 1; this.lake = null; this.toads = []; this.pads = []; this.act = 0;
     }
 
     /** Lays the pond out for a surface in pixels; density is pixels per logical pixel. */
@@ -176,6 +183,7 @@ const Pond = (() => {
       this.tint(.5, .5, .85, 1);
       for (const l of this.lotuses) this.lotus(l[0], l[1], l[2]);
       this.tint(.55, .65, .8, 1);
+      if (this.duo && this.stocked !== this.toadChoice) { this.stockToads(); this.stocked = this.toadChoice; }
       for (const o of this.toads) this.toad(o, dt);
       this.drift(dt);
       this.tint(.35, .55, .7, 1);
@@ -514,10 +522,8 @@ const Pond = (() => {
         for (let k = 0; k < 90; k++) f.trail.push([f.x - cos(f.a) * k, f.y - sin(f.a) * k]);
         return f;
       });
-      for (let i = 0; i < [2, 3, 4][sc]; i++) {
-        const at = [1, 5, 9, 3][i];
-        this.toads.push({ pad: at, to: at, x: this.pads[at].x, y: this.pads[at].y, a: rand(0, 6.28), hop: -1, wait: 2 + i * 2.5 });
-      }
+      this.stockToads();
+      this.stocked = this.toadChoice;
       this.petals = [];
       for (let i = 0; i < round(W * R / 2000); i++) this.petals.push({ x: rand(0, W), y: rand(0, R), vx: 0, vy: 0, a: rand(0, 7), s: rand(-.5, .5) });
       this.flies = [];
@@ -597,6 +603,18 @@ const Pond = (() => {
       this.splash(o.fx, o.fy, 3, .6);
     }
 
+    /** One toad to start with; the colours are picked fresh each time. */
+    stockToads() {
+      this.toads = [];
+      const count = this.toadChoice === 0 ? 0 : this.toadChoice === 1 ? 1 : this.screen === 0 ? 3 : 4;
+      const first = rand(0, COATS.length) | 0;
+      for (let i = 0; i < count && this.pads.length; i++) {
+        const at = [5, 1, 9, 3][i];
+        const coat = count === 1 ? first : i % 2 === 0 ? 0 : 1 + (first + i) % (COATS.length - 1);
+        this.toads.push({ pad: at, to: at, coat, x: this.pads[at].x, y: this.pads[at].y, a: rand(0, 6.28), hop: -1, wait: 2 + i * 2.5 });
+      }
+    }
+
     toad(o, dt) {
       const u = this.unit, t = this.t;
       let lift = 0;
@@ -607,9 +625,9 @@ const Pond = (() => {
         lift = sin(k * 3.1416);
         if (o.hop >= 1) {
           o.hop = -1; o.pad = o.to; lift = 0;
-          this.splash(o.x, o.y, 4, o.pad < 0 ? 2 : .8);
-          if (q) { q.vx += cos(o.a) * u * .07; q.vy += sin(o.a) * u * .07; o.wait = rand(3, 9); }
-          else { this.puff(o.x, o.y, 5); o.wait = rand(1.5, 3); }
+          this.splash(o.x, o.y, 3, o.pad < 0 ? 1.6 : .6);
+          if (o.pad >= 0) { const p = this.pads[o.pad]; p.vx += cos(o.a) * u * .05; p.vy += sin(o.a) * u * .05; o.wait = rand(3, 9); }
+          else { this.puff(o.x, o.y, 4); o.wait = rand(1.5, 3); }
         }
       } else {
         if (o.pad >= 0) { const p = this.pads[o.pad]; o.x = p.x + p.ox + sin(t * .45 + p.p); o.y = p.y + p.oy + cos(t * .37 + p.p); }
@@ -617,26 +635,31 @@ const Pond = (() => {
         if (o.wait <= 0) this.hop(o);
       }
       const wet = o.hop < 0 && o.pad < 0;
-      const s = u * .05 * (1 + lift * .5), c = cos(o.a), n = sin(o.a), up = lift * u * .1, x = o.x, y = o.y - up;
-      if (!wet) this.blob(x + 2, y + up + 3, s, s * .8, c, n, null, .6);
-      const a = wet ? .7 : 1, skin = [176, 138, 48], dark = [104, 76, 26], belly = [240, 218, 120];
-      for (const side of [-1, 1]) {
-        // back legs fold beside the body and kick out in the air
-        this.blob(x - c * s * (.55 + lift * .9) - n * side * s * (.85 - lift * .35),
-          y - n * s * (.55 + lift * .9) + c * side * s * (.85 - lift * .35), s * (.75 + lift * .3), s * .3, c, n, dark, a);
-        this.blob(x + c * s * .55 - n * side * s * .7, y + n * s * .55 + c * side * s * .7, s * .32, s * .25, c, n, dark, a);
-      }
-      this.blob(x, y, s, s * .74, c, n, skin, a);
-      this.blob(x + c * s * .15, y + n * s * .15, s * .55, s * .28, c, n, belly, a * .7);
-      const blink = sin(t * .9 + o.a * 5) > .97;
-      for (const side of [-1, 1]) {
-        const ex = x + c * s * .72 - n * side * s * .45, ey = y + n * s * .72 + c * side * s * .45;
-        this.blob(ex, ey, s * .3, s * .3, 1, 0, blink ? dark : belly, 1);
-        if (!blink) this.put(ex, ey, 20, 22, 12, 1, DOT);
+      // drawn from a little picture, turned to the nearest quarter so it stays crisp
+      const heading = round(o.a / 1.5708) * 1.5708;
+      const k = max(1, u / 120) * (1 + lift * .35), up = lift * u * .08;
+      const art = lift > .15 ? LEAP : SIT;
+      if (!wet) this.sprite(art, o.x + 2, o.y + 2, heading, k, null, .62, false);
+      this.sprite(art, o.x, o.y - up, heading, k, COATS[o.coat], wet ? .75 : 1, sin(t * .9 + o.a * 5) > .97);
+    }
+
+    /** The picture faces up; heading 0 points it right. */
+    sprite(art, cx, cy, heading, k, coat, a, blink) {
+      const w = art[0].length, h = art.length, c = cos(heading), n = sin(heading);
+      const r = ((max(w, h) * k * .5) | 0) + 2, mx = round(cx), my = round(cy);
+      for (let y = -r; y <= r; y++) for (let x = -r; x <= r; x++) {
+        const ahead = x * c + y * n, side = -x * n + y * c;
+        const col = Math.floor(side / k + w * .5), row = Math.floor(-ahead / k + h * .5);
+        if (col < 0 || row < 0 || col >= w || row >= h) continue;
+        const q = art[row][col];
+        if (q === '.') continue;
+        if (!coat) { this.shade(mx + x, my + y, a); continue; }
+        if (q === 'P' && !blink) { this.put(mx + x, my + y, 18, 20, 14, a, DOT); continue; }
+        const rgb = coat[q === 's' ? 1 : q === 'L' ? 2 : q === 'f' ? 3 : q === 'e' ? 4 : 0], light = 1.08 - (col + row) * .008;
+        this.put(mx + x, my + y, rgb[0] * light, rgb[1] * light, rgb[2] * light, a, DOT);
       }
     }
 
-    /** A turned ellipse; with no colour it only darkens. */
     blob(cx, cy, rx, ry, c, s, col, a) {
       const r = max(rx, ry) + 1;
       for (let y = (cy - r) | 0; y <= ((cy + r) | 0); y++) for (let x = (cx - r) | 0; x <= ((cx + r) | 0); x++) {
@@ -650,23 +673,37 @@ const Pond = (() => {
     // ---- wakes and what the koi do together
 
     /** A faint fan of light behind the tail, along where the koi has just been. */
+    /** Two soft ridges spread behind a swimming koi, each lit on top and shadowed below. */
     wake(f) {
-      const a = (1 - f.e) * (1 - f.depth) * clamp(f.sp / 5, 0, 1);
+      const a = (1 - f.e) * (1 - f.depth) * clamp(f.sp / 3, 0, 1);
       if (a <= .05) return;
-      const from = f.len * 1.1, to = f.len * 2.2;
-      let run = 0;
+      const from = f.len * .9, to = f.len * 2.7;
+      let run = 0, drawn = 0;
       for (let i = 1; i < f.trail.length && run < to; i++) {
         const [x, y] = f.trail[i], dx = f.trail[i - 1][0] - x, dy = f.trail[i - 1][1] - y, l = hypot(dx, dy);
         run += l;
-        if (run < from || l === 0) continue;
-        const k = (run - from) / (to - from), spread = f.w * (.5 + k * 1.7);
-        if (k >= 1 || (i + (this.t * 4 | 0)) % 3 === 0) continue;
-        for (let side = -1; side <= 1; side++) {
-          const px = x - dy / l * side * spread, py = y + dx / l * side * spread;
-          this.put(px, py, 196, 238, 204, (side === 0 ? .2 : .42) * a * (1 - k), DOT);
-          if (side !== 0 && k < .6 && px >= 0 && py >= 0 && px < this.cols && py < this.rows) this.shp[(py | 0) * this.cols + (px | 0)] = DOT;
+        if (run < from || l === 0 || run - drawn < 1) continue;
+        drawn = run;
+        const k = (run - from) / (to - from);
+        if (k >= 1) break;
+        const spread = f.w * (.45 + k * 1.9), fade = a * (1 - k) * min(1, k * 6), swell = .75 + .25 * sin(run * .7 - this.t * 5);
+        for (let side = -1; side <= 1; side += 2) this.crest(x - dy / l * side * spread, y + dx / l * side * spread, .95 * fade * swell);
+        // now and then a faint arc bridges the two, drifting back
+        let beat = (run - this.t * 7) % 15;
+        if (beat < 0) beat += 15;
+        if (beat < 1.1 && k > .15) {
+          for (let q = -.75; q <= .75; q += .9 / max(2, spread)) {
+            const back = q * q * spread * .6;
+            this.crest(x - dy / l * q * spread - dx / l * back, y + dx / l * q * spread - dy / l * back, .34 * fade);
+          }
         }
       }
+    }
+
+    crest(x, y, a) {
+      if (x < 0 || y < 0 || x >= this.cols - 1 || y >= this.rows - 2) return;
+      this.put(x, y, 222, 250, 226, a, DOT);
+      this.shade(x | 0, (y | 0) + 1, 1 - a * .55);
     }
 
     free(f) { return !f.under && f.e < .1 && !(this.food && f.called) && !(this.duo && f.led); }
