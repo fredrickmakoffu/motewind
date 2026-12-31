@@ -22,7 +22,8 @@ final class Pond {
     boolean duo;
     int kind;                                  // 0 open pond, 1 yin and yang, 2 flamingo lake
     Lake lake;
-    Mara mara;                       // yin and yang: two koi circling in a round pool
+    Mara mara;
+    Jelly jelly;                       // yin and yang: two koi circling in a round pool
     // what two koi are doing with each other: 0 nothing, 1 coming together, 2 bumping, 3 circling, 4 following
     int act, bumps;
     Fish actA, actB;
@@ -114,6 +115,9 @@ final class Pond {
             if (kind == 2) {
                 if (lake == null) lake = new Lake(this);
                 lake.layout();
+            } else if (kind == 4) {
+                if (jelly == null) jelly = new Jelly(this);
+                jelly.layout();
             } else {
                 if (mara == null) mara = new Mara(this);
                 mara.layout();
@@ -222,6 +226,7 @@ final class Pond {
     void tap(float x, float y) {
         if (kind == 2) { splash(x, y, 3.5f, 1.4f); lake.tap(x, y); return; }
         if (kind == 3) { splash(x, y, 3.5f, 1.4f); mara.tap(x, y); return; }
+        if (kind == 4) { splash(x, y, 3.5f, 1.4f); jelly.tap(x, y); return; }
         splash(x, y, 4.5f, 2.2f);
         later(.28f, x, y, 3.5f, 1.3f, null);
         later(.6f, x, y, 3f, .7f, null);
@@ -244,11 +249,16 @@ final class Pond {
         }
     }
 
+    boolean holding() { return down; }
+    float holdX() { return lastX; }
+    float holdY() { return lastY; }
+
     /** The screen just came on. */
     void greet() {
         if (cols == 0) return;
         if (kind == 2) { lake.greet(); return; }
         if (kind == 3) { mara.greet(); return; }
+        if (kind == 4) { jelly.greet(); return; }
         splash(cols * .5f, rows * .55f, 4.5f, 2f);
     }
 
@@ -274,7 +284,9 @@ final class Pond {
         float byClock = hour >= 12 ? clamp(hour - 17.75f, 0, 1) : 1 - clamp(hour - 5.75f, 0, 1);
         night = look == 1 ? 0 : look == 2 ? 1 : byClock;
         if (kind >= 2) {
-            if (kind == 2) lake.update(dt); else mara.update(dt);
+            if (kind == 2) lake.update(dt);
+            else if (kind == 3) mara.update(dt);
+            else jelly.update(dt, look == 1 ? 12.5f : look == 2 ? 23f : hour);
             pack();
             return;
         }
