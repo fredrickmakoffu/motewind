@@ -40,7 +40,14 @@ const Pond = (() => {
       this.key = key;
       const shortDp = min(w, h) / max(.5, density);
       this.screen = shortDp < 600 ? 0 : shortDp < 900 ? 1 : 2;
-      this.cell = max(4, round(min(w, h) / [100, 128, 150][this.screen]));
+      this.w = w; this.h = h;
+      this.grid();
+    }
+
+    /** Sizes the cells for the current scene and lays it out. The deep ocean is drawn finer. */
+    grid() {
+      const w = this.w, h = this.h;
+      this.cell = max(4, round(min(w, h) / (this.kind === 4 ? [132, 160, 180] : [100, 128, 150])[this.screen]));
       this.cols = ceil(w / this.cell); this.rows = ceil(h / this.cell);
       this.unit = min(this.cols, this.rows);
       const n = this.cols * this.rows;
@@ -154,7 +161,11 @@ const Pond = (() => {
     /** hour is local time of day; look is 0 by the clock, 1 warm day, 2 night. */
     update(dt, hour, look, pondKind) {
       if (!this.cols) return;
-      if (pondKind !== this.kind) { this.kind = pondKind; this.duo = pondKind === 1; this.hA.fill(0); this.hB.fill(0); this.layout(); }
+      if (pondKind !== this.kind) {
+        const regrid = (this.kind === 4) !== (pondKind === 4);
+        this.kind = pondKind; this.duo = pondKind === 1; this.hA.fill(0); this.hB.fill(0);
+        if (regrid) this.grid(); else this.layout();
+      }
       this.t += dt;
       const t = this.t;
       const byClock = hour >= 12 ? clamp(hour - 17.75, 0, 1) : 1 - clamp(hour - 5.75, 0, 1);
@@ -687,6 +698,7 @@ const Pond = (() => {
     lead(f, x, y, turn, speed) { f.led = true; f.leadX = x; f.leadY = y; f.leadTurn = turn; f.leadSpeed = speed; }
 
     interact(dt) {
+      if (!this.duo) return;             // the open pond's koi just swim; only the yin and yang pair meet
       const u = this.unit, t = this.t;
       if (this.act === 0) {
         if (t < this.nextAct || this.food || (this.duo && this.dancing)) return;
@@ -745,7 +757,37 @@ const Pond = (() => {
       });
     }
 
+    /** Light scattering in the water: the bright cells, blurred wide, for the shader to lay over the dots. */
+    bloom() {
+      const C = this.cols, w = (C + 1) >> 1, h = (this.rows + 1) >> 1, n = w * h * 3, buf = this.buf;
+      if (!this.glow || this.gw !== w || this.gh !== h) {
+        this.gw = w; this.gh = h; this.glow = new Uint8Array(w * h * 4);
+        this.g0 = new Float32Array(n); this.g1 = new Float32Array(n); this.g2 = new Float32Array(n);
+      }
+      const src = this.g0, tmp = this.g1, wide = this.g2;
+      for (let i = 0; i < buf.length; i++) if (buf[i] > 150) buf[i] = 150 + 95 * (1 - Math.exp(-(buf[i] - 150) / 190));   // overlaps roll off and keep their colour
+      src.fill(0);
+      for (let y = 0; y < this.rows; y++) for (let x = 0; x < C; x++) {
+        const k = (y * C + x) * 3, o = ((y >> 1) * w + (x >> 1)) * 3;
+        for (let c = 0; c < 3; c++) src[o + c] += max(0, min(255, buf[k + c]) - 26) * .25;
+      }
+      const pass = (a, b, r, step, len, lines, stride) => {
+        for (let l = 0; l < lines; l++) for (let c = 0; c < 3; c++) {
+          const base = l * stride + c;
+          let sum = 0;
+          for (let i = -r; i <= r; i++) sum += a[base + min(len - 1, max(0, i)) * step];
+          for (let i = 0; i < len; i++) { b[base + i * step] = sum / (2 * r + 1); sum += a[base + min(len - 1, i + r + 1) * step] - a[base + max(0, i - r) * step]; }
+        }
+      };
+      const blur = (r) => { pass(src, tmp, r, 3, w, h, w * 3); pass(tmp, src, r, w * 3, h, w, 3); };
+      blur(1); blur(2); wide.set(src); blur(6); blur(6);
+      for (let i = 0; i < w * h; i++) {
+        for (let c = 0; c < 3; c++) this.glow[i * 4 + c] = min(255, wide[i * 3 + c] * .75 + src[i * 3 + c] * .6);
+        this.glow[i * 4 + 3] = 255;
+      }
+    }
     pack() {
+      if (this.kind === 4) this.bloom();
       const n = this.cols * this.rows, px = this.pixels, buf = this.buf;
       for (let i = 0; i < n; i++) {
         px[i * 4] = clamp(buf[i * 3], 0, 255); px[i * 4 + 1] = clamp(buf[i * 3 + 1], 0, 255);

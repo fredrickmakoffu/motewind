@@ -17,13 +17,13 @@ The grain shaders in `app/assets` are shared by both. Run `python3 tools/gen_mur
 Pond (both apps), with Flamingo lake (`Lake.java`, `desktop/web/lake.js`: a soda lake where flamingos wade,
 feed and march; tap once and they shake their wings, tap again and they fly up into the V or off one side) alongside the koi ponds, and Mara crossing (`Mara.java`, `desktop/web/mara.js`:
 wildebeest and zebra swim the river past crocodiles; tap to send a few in, tap a croc to sink it),
-and Jellyfish (`Jelly.java`, `desktop/web/jelly.js`, kept alike: deep ocean where a few jellies
-drift up and across, pulsing and lighting up, among lanternfish, comb jellies, siphonophores and deep corals;
-tap one and it passes its light on): a dot-matrix pond with koi that swim, dive and surface in a trail of bubbles. Tap or click and
+and Jellyfish (`Jelly.java`, `desktop/web/jelly.js`, kept alike: glowing jellyfish in near-black
+deep water, drawn on a finer grid with a soft bloom over it; tap one and the others answer with light, hold and
+they swim to your finger): a dot-matrix pond with koi that swim, dive and surface in a trail of bubbles. Tap or click and
 the nearest koi come over. Light follows the clock (warm day, night with fireflies) or can be fixed. Phones, tablets
 and desktops each get their own number, size and speed of fish. A second pond, Yin and yang, has two koi (white with a black
 spot, black with a white spot) that circle each other in open water among drifting lily pads and hopping toads.
-Koi leave faint wakes, bump noses three times when they meet, and play follow the leader. It is painted on the CPU in `Pond.java` and its port
+The yin and yang pair also touch noses and follow one another when they wander apart. It is painted on the CPU in `Pond.java` and its port
 `desktop/web/pond.js`; `app/assets/pond.frag` draws the marks.
 
 Dust (seven shapes), Ink in water, Haze (soft fields of colour under film grain: Moss, Ember, Lagoon, Dusk, Ochre, Ash), and Mural: Fire, Tide, Canopy, Dusk, Bloom, Glacier, Orrery, Maasai beadwork, Baobab,

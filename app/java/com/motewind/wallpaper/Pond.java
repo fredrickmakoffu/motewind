@@ -79,7 +79,13 @@ final class Pond {
         pw = w; ph = h; dens = density;
         float shortDp = Math.min(w, h) / Math.max(0.5f, density);
         screen = shortDp < 600 ? 0 : shortDp < 900 ? 1 : 2;
-        int across = screen == 0 ? 100 : screen == 1 ? 128 : 150;
+        grid();
+    }
+
+    /** Sizes the cells for the current scene and lays it out. The deep ocean is drawn finer. */
+    private void grid() {
+        int w = pw, h = ph;
+        int across = kind == 4 ? (screen == 0 ? 132 : screen == 1 ? 160 : 180) : screen == 0 ? 100 : screen == 1 ? 128 : 150;
         cell = Math.max(4, Math.round(Math.min(w, h) / (float) across));
         cols = (w + cell - 1) / cell;
         rows = (h + cell - 1) / cell;
@@ -274,11 +280,12 @@ final class Pond {
     void update(float dt, float hour, int look, int pondKind) {
         if (cols == 0) return;
         if (pondKind != kind) {
+            boolean regrid = (kind == 4) != (pondKind == 4);
             kind = pondKind;
             duo = kind == 1;
             java.util.Arrays.fill(hA, 0);
             java.util.Arrays.fill(hB, 0);
-            layout();
+            if (regrid) grid(); else layout();
         }
         t += dt;
         float byClock = hour >= 12 ? clamp(hour - 17.75f, 0, 1) : 1 - clamp(hour - 5.75f, 0, 1);
@@ -976,6 +983,7 @@ final class Pond {
     }
 
     void interact(float dt) {
+        if (!duo) return;                 // the open pond's koi just swim; only the yin and yang pair meet
         if (act == 0) {
             if (t < nextAct || food || (duo && dancing)) return;
             float best = unit * .8f;
@@ -1032,7 +1040,57 @@ final class Pond {
         }
     }
 
+    byte[] glow;                          // rgba at half the grid, for the deep ocean only
+    int gw, gh;
+    private float[] g0, g1, g2;
+
+    /** Light scattering in the water: the bright cells, blurred wide, for the shader to lay over the dots. */
+    private void bloom() {
+        int w = (cols + 1) / 2, h = (rows + 1) / 2, n = w * h * 3;
+        if (glow == null || gw != w || gh != h) {
+            gw = w; gh = h; glow = new byte[w * h * 4];
+            g0 = new float[n]; g1 = new float[n]; g2 = new float[n];
+        }
+        for (int i = 0; i < buf.length; i++) {        // overlaps roll off and keep their colour
+            if (buf[i] > 150) buf[i] = 150 + 95 * (1 - (float) Math.exp(-(buf[i] - 150) / 190));
+        }
+        java.util.Arrays.fill(g0, 0);
+        for (int y = 0; y < rows; y++) {
+            for (int x = 0; x < cols; x++) {
+                int k = (y * cols + x) * 3, o = ((y >> 1) * w + (x >> 1)) * 3;
+                for (int c = 0; c < 3; c++) g0[o + c] += Math.max(0, Math.min(255, buf[k + c]) - 26) * .25f;
+            }
+        }
+        blur(1, w, h); blur(2, w, h);
+        System.arraycopy(g0, 0, g2, 0, n);
+        blur(6, w, h); blur(6, w, h);
+        for (int i = 0; i < w * h; i++) {
+            for (int c = 0; c < 3; c++) glow[i * 4 + c] = (byte) Math.min(255, g2[i * 3 + c] * .75f + g0[i * 3 + c] * .6f);
+            glow[i * 4 + 3] = (byte) 255;
+        }
+    }
+
+    private void blur(int r, int w, int h) {
+        pass(g0, g1, r, 3, w, h, w * 3);
+        pass(g1, g0, r, w * 3, h, w, 3);
+    }
+
+    private static void pass(float[] a, float[] b, int r, int step, int len, int lines, int stride) {
+        for (int l = 0; l < lines; l++) {
+            for (int c = 0; c < 3; c++) {
+                int base = l * stride + c;
+                float sum = 0;
+                for (int i = -r; i <= r; i++) sum += a[base + Math.min(len - 1, Math.max(0, i)) * step];
+                for (int i = 0; i < len; i++) {
+                    b[base + i * step] = sum / (2 * r + 1);
+                    sum += a[base + Math.min(len - 1, i + r + 1) * step] - a[base + Math.max(0, i - r) * step];
+                }
+            }
+        }
+    }
+
     void pack() {
+        if (kind == 4) bloom();
         int n = cols * rows;
         for (int i = 0; i < n; i++) {
             pixels[i * 4] = (byte) clamp(buf[i * 3], 0, 255);

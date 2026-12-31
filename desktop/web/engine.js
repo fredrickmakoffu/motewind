@@ -366,6 +366,14 @@ class Renderer {
       this.pondProgram = this.link(SHADERS.glowVert, SHADERS.pondFrag);
       this.pondRes = gl.getUniformLocation(this.pondProgram, 'uRes');
       this.pondCell = gl.getUniformLocation(this.pondProgram, 'uCell');
+      this.pondBloom = gl.getUniformLocation(this.pondProgram, 'uBloom');
+      gl.useProgram(this.pondProgram);
+      gl.uniform1i(gl.getUniformLocation(this.pondProgram, 'uGlow'), 1);
+      this.glowTex = gl.createTexture();
+      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.glowTex);
+      for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.LINEAR);
+      for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE);
+      gl.activeTexture(gl.TEXTURE0);
       this.pondTex = gl.createTexture();
       gl.bindTexture(gl.TEXTURE_2D, this.pondTex);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
@@ -382,7 +390,14 @@ class Renderer {
     } else {
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, p.cols, p.rows, gl.RGBA, gl.UNSIGNED_BYTE, p.pixels);
     }
+    const glowing = p.kind === 4 && !!p.glow;
+    if (glowing) {
+      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.glowTex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, p.gw, p.gh, 0, gl.RGBA, gl.UNSIGNED_BYTE, p.glow);
+      gl.activeTexture(gl.TEXTURE0);
+    }
     gl.useProgram(this.pondProgram);
+    gl.uniform1f(this.pondBloom, glowing ? 1 : 0);
     gl.uniform2f(this.pondRes, this.width, this.height);
     gl.uniform1f(this.pondCell, p.cell);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
