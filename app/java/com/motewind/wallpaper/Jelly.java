@@ -1,499 +1,636 @@
 package com.motewind.wallpaper;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.Iterator;
 
 /**
- * One day with the jellyfish, seen from the side. They follow the sun across the water by the real
- * clock, gather high at noon and settle low to sleep at night, pulsing about a third slower. Tap one
- * and its light passes to the others; hold and they drift over; wake them at night and they are slow
- * the next morning. Plain Java; desktop/web/jelly.js is derived from this file, keep them alike.
+ * Deep-ocean jellyfish, painted the way the koi are: full shaded bodies, dash-mark texture,
+ * spine-following limbs and water that reacts. Keep alike with desktop/web/jelly.js.
  */
 final class Jelly {
     private static final int DOT = 0, H = 1, V = 2, SL = 3, BS = 4;
-    private static final int ARMS = 9, LINKS = 14;
+    // deep tissue, body, rim light, heart
+    private static final float[][][] COATS = {
+        {{118, 36, 118}, {236, 104, 170}, {255, 208, 232}, {255, 190, 120}},
+        {{40, 66, 150}, {86, 164, 236}, {206, 244, 255}, {196, 150, 255}},
+        {{24, 92, 112}, {70, 204, 196}, {206, 255, 240}, {255, 214, 150}},
+        {{76, 40, 140}, {160, 112, 236}, {226, 206, 255}, {255, 156, 196}},
+        {{128, 62, 40}, {236, 156, 84}, {255, 234, 180}, {255, 116, 140}}};
+    private static final float[][] CORAL = {{206, 70, 112}, {226, 118, 72}, {128, 84, 190}, {52, 150, 156}, {196, 168, 190}};
+    private static final float[] LANTERN = {90, 220, 200}, COLONY = {120, 200, 255};
+    private static final int[] REEF_TYPES = {0, 2, 1, 3, 0, 1, 3};
+    private static final float[] LANES = {-.66f, -.24f, .24f, .66f};
 
-    // hour, then the colour at the surface and in the deep
-    private static final float[][] SKY = {
-        {0f, 14, 30, 66, 3, 6, 20},
-        {5.2f, 18, 36, 74, 4, 8, 24},
-        {6.5f, 236, 168, 140, 28, 60, 100},
-        {8.5f, 112, 206, 206, 14, 74, 118},
-        {13f, 128, 224, 220, 12, 82, 132},
-        {16.5f, 150, 206, 190, 16, 66, 110},
-        {18.2f, 244, 152, 92, 46, 34, 92},
-        {19.4f, 88, 66, 138, 14, 14, 48},
-        {20.6f, 14, 30, 66, 3, 6, 20},
-        {24f, 14, 30, 66, 3, 6, 20}};
-
-    private static final int[][] COATS = {
-        {250, 160, 196}, {252, 184, 92}, {168, 214, 255}, {206, 170, 255}, {255, 214, 120}, {150, 240, 222}};
+    private static final class Chain {
+        float side, seg;
+        float[] x, y;
+        int i;
+    }
+    private static final class Bloom {
+        float x, y, r, a, ph, v, k, lit = 9, tap, ang = -1.1f, sw;
+        float[][] coat;
+        final Chain[] chains = new Chain[13];   // four frilled arms, then nine fine tentacles
+    }
+    private static final class Fish { float x, y, vx, vy, ox, oy, ph; }
+    private static final class Comb { float x, y, r, ph; }
+    private static final class Growth { float x, near, dy, s, ph; int type; float[] coat; }
+    private static final class Spark { float x, y, vx, vy, life; float[] col; }
 
     private final Pond p;
-    private float baseR, sunX, sunUp, sleep, holdFor, turtleX, turtleY, turtleDir, turtleAt, nextBaby;
-    private int surf, bed, grown;
-
-    private static final class Bloom {
-        float x, y, vx, vy, lean, phase, r, homeX, homeY, glow, wait, tired, stir, size, grow, squeeze, ph;
-        int coat;
-        boolean baby;
-        final float[] px = new float[ARMS * LINKS];
-        final float[] py = new float[ARMS * LINKS];
-    }
-    private static final class Fry { float x, y, vx, vy, ph; }
-    private static final class Spark { float x, y, vy, life; int coat; }
-
-    private final ArrayList<Bloom> jellies = new ArrayList<Bloom>();
-    private final ArrayList<Fry> school = new ArrayList<Fry>();
+    private final ArrayList<Bloom> list = new ArrayList<Bloom>(), order = new ArrayList<Bloom>();
+    private final ArrayList<Fish> fish = new ArrayList<Fish>();
+    private final ArrayList<Comb> combs = new ArrayList<Comb>();
+    private final ArrayList<Growth> reef = new ArrayList<Growth>();
     private final ArrayList<Spark> sparks = new ArrayList<Spark>();
+    private float[] snow;                       // x, y, depth, phase
+    private float leadX, leadY, leadTx, leadTy;
+    private boolean siph;
+    private float siphDir, siphX, siphY, siphAge, nextSiph, nextLit, holdFor, day = 1;
+    private final float[] col = new float[3], deep = new float[3], body = new float[3], rim = new float[3], core = new float[3];
 
-    Jelly(Pond pond) { p = pond; }
+    Jelly(Pond p) { this.p = p; }
+
+    private static float mix(float a, float b, float k) { return a + (b - a) * k; }
+    private static float ease(float k) { return k * k * (3 - 2 * k); }
+    private static float sin(float v) { return (float) Math.sin(v); }
+    private static float cos(float v) { return (float) Math.cos(v); }
+    private static float exp(float v) { return (float) Math.exp(v); }
+    private static float clamp(float v, float a, float b) { return Pond.clamp(v, a, b); }
+    private static float len(float x, float y) { return Pond.len(x, y); }
+    private static int floor(float v) { return (int) Math.floor(v); }
 
     void layout() {
-        surf = Math.max(3, Math.round(p.rows * .04f));
-        bed = Math.round(p.rows * (p.cols > p.rows ? .9f : .93f));
-        baseR = p.unit * (p.screen == 0 ? .115f : p.screen == 1 ? .085f : .072f);
-        grown = p.screen == 0 ? 6 : p.screen == 1 ? 9 : Math.max(9, Math.min(18, Math.round(12f * p.cols / p.rows / 1.78f)));
-        jellies.clear(); school.clear(); sparks.clear();
-        for (int i = 0; i < grown; i++) {
+        float U = p.unit, C = p.cols, R = p.rows;
+        int sc = p.screen;
+        int n = C < R ? (sc == 0 ? 3 : 4) : Math.max(4, Math.min(7, Math.round(5 * C / R / 1.78f)));
+        float scale = sc == 0 ? 1 : sc == 1 ? .82f : .6f;
+        list.clear();
+        for (int i = 0; i < n; i++) {
+            int kind = i % 3;
+            float x = (i + .5f) / n + p.rand(-.03f, .03f), y = (kind == 0 ? .4f : kind == 1 ? .64f : .5f) + p.rand(-.05f, .05f);
+            if (C < R) {
+                if (i < 3) { x = i == 0 ? .50f : i == 1 ? .22f : .74f; y = i == 0 ? .45f : i == 1 ? .72f : .82f; }
+                else { x = .2f; y = .2f; }
+            }
             Bloom j = new Bloom();
-            // spread them evenly, then stagger the depth so none hides another
-            float fx = p.screen == 0 ? (i % 2 == 0 ? .28f : .72f) : (i + .5f) / grown;
-            float fy = p.screen == 0 ? (i + .5f) / grown : (.2f + .6f * ((i * .618f) % 1f));
-            j.homeX = fx + p.rand(-.05f, .05f);
-            j.homeY = fy + p.rand(-.04f, .04f);
-            j.r = baseR * p.rand(.78f, 1.15f);
-            j.coat = i % COATS.length;
-            j.size = 1;
-            j.x = p.cols * j.homeX;
-            j.y = surf + (bed - surf) * (.12f + .7f * j.homeY);
-            j.phase = p.rand(0, 1);
-            j.ph = p.rand(0, 7);
-            hang(j);
-            jellies.add(j);
+            j.x = C * x; j.y = R * y;
+            j.r = U * (kind == 0 ? .23f : kind == 1 ? .17f : .11f) * scale;
+            j.coat = COATS[i % COATS.length];
+            j.a = kind == 0 ? 1 : kind == 1 ? .92f : .66f;
+            j.ph = ((kind == 0 ? 0 : kind == 1 ? .22f : .46f) + i * .07f) % 1;
+            j.sw = i * 2.3f;
+            for (int m = 0; m < 4; m++) j.chains[m] = chain(j, (m - 1.5f) / 1.5f * .34f, 15, j.r * .17f, m);
+            for (int m = 0; m < 9; m++) j.chains[4 + m] = chain(j, (m - 4) / 4f, 22, j.r * .14f, m + 4);
+            list.add(j);
         }
-        int fry = p.screen == 0 ? 18 : p.screen == 1 ? 26 : 40;
-        for (int i = 0; i < fry; i++) {
-            Fry f = new Fry();
-            f.x = p.cols * p.rand(.2f, .8f); f.y = surf + (bed - surf) * p.rand(.2f, .5f);
-            f.ph = p.rand(0, 7);
-            school.add(f);
+        snow = new float[4 * Math.min(220, Math.round(36 * C * R / (U * U)))];
+        for (int i = 0; i < snow.length; i += 4) {
+            snow[i] = p.rand(0, C); snow[i + 1] = p.rand(0, R); snow[i + 2] = p.rand(0, 1); snow[i + 3] = p.rand(0, 7);
         }
-        nextBaby = p.t + 8; turtleAt = p.t + 14; turtleDir = 0; holdFor = 0;
-    }
-
-    private void hang(Bloom j) {
-        for (int a = 0; a < ARMS; a++) {
-            for (int k = 0; k < LINKS; k++) {
-                j.px[a * LINKS + k] = j.x + (a - ARMS / 2) * j.r * .2f * j.size;
-                j.py[a * LINKS + k] = j.y + k * j.r * j.size * .2f;
+        fish.clear();
+        leadX = C * .3f; leadY = R * .25f; leadTx = C * .7f; leadTy = R * .2f;
+        for (int i = 0; i < (sc == 0 ? 16 : sc == 1 ? 22 : 34); i++) {
+            Fish f = new Fish();
+            f.x = leadX + p.rand(-8, 8); f.y = leadY + p.rand(-6, 6);
+            f.vx = p.rand(-3, 6); f.vy = p.rand(-2, 2); f.ox = p.rand(-1, 1); f.oy = p.rand(-1, 1); f.ph = p.rand(0, 7);
+            fish.add(f);
+        }
+        combs.clear();
+        for (int i = 0; i < 2 + sc; i++) {
+            Comb c = new Comb();
+            c.x = C * ((i * .618f + .12f) % 1); c.y = R * ((i * .41f + .14f) % .8f);
+            c.r = U * p.rand(.035f, .05f); c.ph = p.rand(0, 7);
+            combs.add(c);
+        }
+        // the floor: a faded row of growth behind, then the near one in clumps
+        reef.clear();
+        float small = sc == 0 ? 1 : sc == 1 ? .85f : .66f;
+        for (int row = 0; row < 2; row++) {
+            float gap = U * (row > 0 ? .17f : .13f) * small;
+            int i = row * 3;
+            for (float x = p.rand(0, gap); x < C; x += gap * (row > 0 ? p.rand(.45f, 1.7f) : p.rand(.7f, 1.3f)), i++) {
+                Growth g = new Growth();
+                g.x = x; g.type = REEF_TYPES[i % 7];
+                g.coat = CORAL[(int) p.rand(0, CORAL.length - .001f)];
+                g.near = row > 0 ? 1 : .45f;
+                g.dy = row > 0 ? p.rand(0, U * .035f) : -U * .03f;
+                g.s = U * small * (row > 0 ? p.rand(.08f, .21f) : p.rand(.1f, .16f));
+                g.ph = p.rand(0, 7);
+                reef.add(g);
             }
         }
+        sparks.clear();
+        siph = false; nextSiph = p.t + 9; nextLit = p.t + 3; holdFor = 0; day = 1;
     }
 
-    // ---- the day
-
-    private void clock(float hour) {
-        float day = Pond.clamp((hour - 6) / 12.5f, 0, 1);
-        sunX = p.cols * (.14f + .72f * day);
-        sunUp = Pond.clamp(Math.min(hour - 5.6f, 19.2f - hour), 0, 1);
-        sleep = 1 - sunUp;
+    private Chain chain(Bloom j, float side, int n, float seg, int i) {
+        Chain c = new Chain();
+        c.side = side; c.seg = seg; c.i = i; c.x = new float[n]; c.y = new float[n];
+        for (int k = 0; k < n; k++) { c.x[k] = j.x - cos(j.ang) * k * seg; c.y[k] = j.y - sin(j.ang) * k * seg; }
+        return c;
     }
 
-    private float sky(float hour, int c) {
-        for (int i = 1; i < SKY.length; i++) {
-            if (hour <= SKY[i][0]) {
-                float k = (hour - SKY[i - 1][0]) / (SKY[i][0] - SKY[i - 1][0]);
-                return SKY[i - 1][c] + (SKY[i][c] - SKY[i - 1][c]) * k;
-            }
+    // ---- light and touch
+
+    /** A jellyfish lights up: a wave from the crown, down to the ends of its arms. */
+    private void light(Bloom j, float wait) { if (j.lit > 3.2f) j.lit = -wait; }
+
+    private void spread(Bloom from) {
+        Bloom first = nearest(from, null), second = nearest(from, first);
+        if (first != null) light(first, .5f);
+        if (second != null) light(second, .9f);
+    }
+
+    private Bloom nearest(Bloom from, Bloom skip) {
+        Bloom best = null;
+        float bd = 1e9f;
+        for (Bloom o : list) {
+            float d = len(o.x - from.x, o.y - from.y);
+            if (o != from && o != skip && d < bd) { bd = d; best = o; }
         }
-        return SKY[0][c];
+        return best;
     }
 
-    // ---- touch
-
-    private void light(Bloom j, float wait) {
-        if (j.wait > 0 || j.glow > .5f) return;
-        j.wait = wait + .001f;
-    }
-
-    private void disturb(Bloom j) {
-        if (sleep > .5f) { j.tired = 1; j.stir = 5; }
-    }
-
-    private void sparkle(float x, float y, int n, int coat) {
+    private void sparkle(float x, float y, int n, float[] c) {
         for (int i = 0; i < n && sparks.size() < 160; i++) {
             Spark s = new Spark();
-            s.x = x + p.rand(-.07f, .07f) * p.unit; s.y = y + p.rand(-.07f, .07f) * p.unit;
-            s.vy = p.rand(-5, -1); s.life = p.rand(.8f, 2.4f); s.coat = coat;
+            s.x = x + p.rand(-3, 3); s.y = y + p.rand(-3, 3); s.vx = p.rand(-3, 3); s.vy = p.rand(-4, 2);
+            s.life = p.rand(.7f, 2.2f); s.col = c;
             sparks.add(s);
         }
     }
 
     void tap(float x, float y) {
         Bloom hit = null;
-        float best = p.unit * .2f;
-        for (Bloom j : jellies) {
-            float d = Pond.len(j.x - x, j.y - y);
-            if (d < best) { best = d; hit = j; }
+        for (Bloom j : list) if (len(j.x - x, j.y - y) < j.r * 1.5f) hit = j;
+        if (hit != null) {
+            hit.lit = 0; hit.tap = 1; hit.ph = 0;
+            spread(hit);
+            sparkle(hit.x, hit.y, 18, hit.coat[2]);
+        } else {
+            sparkle(x, y, 14, COATS[2][2]);
         }
-        if (hit == null) {
-            sparkle(x, y, 14, 2);
-            return;
+        float near = p.unit * .35f;
+        for (Fish f : fish) {
+            float dx = f.x - x, dy = f.y - y, d = len(dx, dy);
+            if (d == 0) d = 1;
+            if (d < near) { f.vx += dx / d * (near - d) * 2.4f; f.vy += dy / d * (near - d) * 2.4f; }
         }
-        hit.glow = 0; hit.wait = 0;
-        light(hit, 0);
-        disturb(hit);
-        hit.phase = 0;
     }
 
     void greet() {
-        if (jellies.size() > 0) light(jellies.get((int) p.rand(0, jellies.size() - .01f)), .2f);
-    }
-
-    private void spread(Bloom from) {
-        // the light moves on to the two nearest that are still dark
-        for (int pick = 0; pick < 2; pick++) {
-            Bloom next = null;
-            float best = 1e9f;
-            for (Bloom o : jellies) {
-                float d = Pond.len(o.x - from.x, o.y - from.y);
-                if (o != from && o.wait <= 0 && o.glow < .15f && d < best) { best = d; next = o; }
-            }
-            if (next != null) light(next, .35f + best / p.unit * .25f);
-        }
-    }
-
-    // ---- swimming
-
-    private void swim(Bloom j, float dt, float hour) {
-        float r = j.r * j.size, deep = bed - surf;
-        j.ph += dt;
-        if (j.wait > 0) {
-            j.wait -= dt;
-            if (j.wait <= 0) { j.glow = 1; sparkle(j.x, j.y, 6, j.coat); spread(j); }
-        }
-        j.glow = Math.max(0, j.glow - dt * .28f);
-        j.stir -= dt;
-        if (hour >= 11 && hour < 19) j.tired = 0;
-        boolean sluggish = j.tired > 0 && hour >= 5.5f && hour < 11;
-        float asleep = j.stir > 0 ? 0 : sleep;
-
-        // where the time of day would have this one
-        float tx = p.cols * j.homeX + (sunX - p.cols * .5f) * .45f * sunUp;
-        float noon = Pond.clamp(1 - Math.abs(hour - 12.5f) / 5f, 0, 1);
-        float band = .14f + .5f * j.homeY + .14f * (1 - noon) * sunUp;
-        band += (.5f + .36f * j.homeY - band) * sleep;
-        if (sluggish) band += .14f;
-        float ty = surf + deep * band;
-        if (j.baby) { tx = p.cols * j.homeX; ty = surf + deep * .45f; }
-        if (holdFor > .4f && Pond.len(p.holdX() - j.x, p.holdY() - j.y) < p.unit * 1.1f) {
-            tx = p.holdX() + (j.homeX - .5f) * p.unit * .3f;
-            ty = p.holdY() + (j.homeY - .5f) * p.unit * .3f;
-            disturb(j);
-        }
-
-        // squeeze, then glide
-        float rate = (.62f - .2f * asleep) * (sluggish ? .6f : 1) * (j.baby ? 1.8f : 1);
-        float dx = tx - j.x, dy = ty - j.y;
-        float want = Pond.clamp(dx / (p.unit * .7f), -.9f, .9f);
-        if (dy > p.unit * .25f) rate *= .55f;                  // too high: ease off and sink
-        if (dy < -p.unit * .25f) rate *= 1.25f;
-        j.lean += (want - j.lean) * Math.min(1, dt * .6f);
-        float before = j.phase;
-        j.phase = (j.phase + dt * rate) % 1f;
-        float c = j.phase;
-        j.squeeze = c < .3f ? Pond.sin(c / .3f * 1.5708f) : Pond.cos((c - .3f) / .7f * 1.5708f);
-        if (c < .3f && before < .3f) {
-            float push = r * (dy > p.unit * .2f ? .2f : dy < -p.unit * .2f ? .85f : .45f) * dt * 3;
-            j.vx += Pond.sin(j.lean) * push;
-            j.vy -= Pond.cos(j.lean) * push * .9f;
-        }
-        j.vy += r * .34f * dt;                                  // a slow sinking
-        j.vx += Pond.clamp(dx, -p.unit, p.unit) * .03f * dt;
-        j.vy += Pond.clamp(dy, -p.unit, p.unit) * .07f * dt;
-        // keep their own room
-        for (Bloom o : jellies) {
-            if (o == j) continue;
-            float ox = j.x - o.x, oy = j.y - o.y, d = Pond.len(ox, oy), near = (r + o.r * o.size) * 1.7f;
-            if (d > .01f && d < near) { j.vx += ox / d * (near - d) * .5f * dt; j.vy += oy / d * (near - d) * .5f * dt; }
-        }
-        float drag = (float) Math.exp(-dt * .9f);
-        j.vx *= drag; j.vy *= drag;
-        j.x += j.vx * dt; j.y += j.vy * dt;
-        if (j.x < r) j.vx += r * dt * 2;
-        if (j.x > p.cols - r) j.vx -= r * dt * 2;
-        if (j.y < surf + r * 1.1f) { j.y = surf + r * 1.1f; j.vy = Math.max(0, j.vy); }
-        if (j.y > bed - r * .6f) { j.y = bed - r * .6f; j.vy = Math.min(0, j.vy); }
-
-        // arms and tentacles trail behind, each point following the one above
-        float wide = r * (1.05f - .28f * j.squeeze);
-        for (int a = 0; a < ARMS; a++) {
-            boolean arm = a >= 3 && a <= 5;
-            float side = arm ? (a - 4) * .22f : (a < 3 ? -1 + a * .28f : .44f + (a - 6) * .28f);
-            float link = r * (arm ? .13f : .24f);
-            int at = a * LINKS;
-            j.px[at] = j.x + side * wide * Pond.cos(j.lean);
-            j.py[at] = j.y + side * wide * Pond.sin(j.lean) + r * (arm ? -.05f : .08f);
-            for (int k = 1; k < LINKS; k++) {
-                int i = at + k;
-                j.px[i] += Pond.sin(j.ph * 1.3f - k * .55f + a) * r * .16f * dt + side * r * .03f * dt;
-                j.py[i] += r * .55f * dt;
-                float ex = j.px[i] - j.px[i - 1], ey = j.py[i] - j.py[i - 1], d = Pond.len(ex, ey);
-                if (d > link) { j.px[i] = j.px[i - 1] + ex / d * link; j.py[i] = j.py[i - 1] + ey / d * link; }
-            }
-        }
-    }
-
-    private void breed() {
-        int young = 0;
-        for (Bloom j : jellies) if (j.baby) young++;
-        if (young >= (p.screen == 0 ? 2 : 3)) return;
-        Bloom j = new Bloom();
-        j.baby = true;
-        j.homeX = p.rand(.12f, .88f); j.homeY = .5f;
-        j.r = baseR; j.size = .16f;
-        j.coat = (int) p.rand(0, COATS.length - .01f);
-        j.x = p.cols * j.homeX; j.y = bed - 4;
-        j.phase = p.rand(0, 1);
-        hang(j);
-        jellies.add(j);
+        for (int i = 0; i < list.size(); i++) light(list.get(i), i * .5f);
     }
 
     void update(float dt, float hour) {
-        clock(hour);
-        holdFor = p.holding() ? holdFor + dt : 0;
-        if (p.t > nextBaby) { breed(); nextBaby = p.t + p.rand(25, 55); }
-        for (int i = jellies.size() - 1; i >= 0; i--) {
-            Bloom j = jellies.get(i);
-            if (j.baby) {
-                j.size += dt * .0035f;
-                if (j.size > .5f) {                              // grown enough to set off on its own
-                    j.homeX = j.homeX < .5f ? -.3f : 1.3f;
-                    if (j.x < -j.r || j.x > p.cols + j.r) { jellies.remove(i); continue; }
-                }
-            }
-            swim(j, dt, hour);
-        }
-        p.runQueue();
-        for (p.acc = Math.min(p.acc + dt, .1f); p.acc >= 1 / 31f; p.acc -= 1 / 31f) p.ripple();
-
-        p.tr = p.tg = p.tb = 1;
-        water(hour);
-        p.refract();
-        floor();
-        turtle(dt);
-        fry(dt);
-        for (Bloom j : jellies) draw(j);
-        glitter(dt);
-    }
-
-    // ---- painting
-
-    private void water(float hour) {
         float t = p.t;
-        int cols = p.cols, rows = p.rows;
-        float tr = sky(hour, 1), tg = sky(hour, 2), tb = sky(hour, 3), br = sky(hour, 4), bg = sky(hour, 5), bb = sky(hour, 6);
-        float moonX = cols * .74f;
-        float lampX = sunX + (moonX - sunX) * sleep;
-        float shine = .25f + .75f * sunUp;
-        for (int y = 0; y < rows; y++) {
-            float v = Pond.clamp((y - surf) / (float) (rows - surf), 0, 1);
-            float k = (float) Math.sqrt(v);
-            for (int x = 0; x < cols; x++) {
-                int i = y * cols + x, n = (x * 374761 + y * 668265) % 97;
-                float r = tr + (br - tr) * k, g = tg + (bg - tg) * k, b = tb + (bb - tb) * k;
-                // shafts of light leaning away from the sun or moon
-                float lean = x - (lampX + (x - lampX) * .2f) - (y - surf) * (lampX - cols * .5f) / cols * -.5f;
-                float ray = Pond.sin(lean * .34f + Pond.sin(t * .23f) * 2) * Pond.sin(lean * .13f - t * .17f + 2);
-                float reach = (1 - v) * (1 - v) * Pond.clamp(1 - Math.abs(x - lampX) / (p.unit * 1.2f), 0, 1);
-                if (ray > .25f) { float add = (ray - .25f) * 120 * reach * shine; r += add; g += add * 1.05f; b += add * .9f; }
-                if (y < surf + 2 + Pond.sin(x * .17f + t * 1.4f) * 1.6f + Pond.sin(x * .41f - t) * .8f) {
-                    float lit = 40 + 60 * shine * Pond.clamp(1 - Math.abs(x - lampX) / (p.unit * .5f), 0, 1);
-                    r += lit; g += lit; b += lit;
-                }
-                p.buf[i * 3] = r; p.buf[i * 3 + 1] = g; p.buf[i * 3 + 2] = b;
-                p.shp[i] = (byte) (n % 23 == 0 ? (x % 2 == 0 ? SL : BS) : y < surf + 4 ? H : DOT);
+        day = clamp(Math.min(hour - 5.6f, 19.2f - hour), 0, 1);
+        holdFor = p.holding() ? holdFor + dt : 0;
+        if (t > nextLit) {
+            Bloom j = list.get((int) p.rand(0, list.size() - .001f));
+            light(j, 0);
+            if (p.rand(0, 1) < .5f) spread(j);
+            nextLit = t + p.rand(3.5f, 7.5f);
+        }
+        for (Bloom j : list) swim(j, dt);
+        for (p.acc = Math.min(p.acc + dt, .1f); p.acc >= 1 / 31f; p.acc -= 1 / 31f) p.ripple();
+        p.tint(1, 1, 1, 0);
+        sea(t);
+        motes(dt, 0, .55f);
+        for (Comb c : combs) comb(c, dt, t);
+        school(dt, t);
+        floorLife(t);
+        string(dt, t);
+        order.clear();
+        order.addAll(list);
+        Collections.sort(order, new Comparator<Bloom>() {
+            @Override public int compare(Bloom a, Bloom b) { return Float.compare(a.r, b.r); }
+        });
+        for (Bloom j : order) { halo(j); tentacles(j); oral(j); bell(j); }
+        motes(dt, .55f, 1.01f);
+        glints(dt);
+        wake();
+    }
+
+    private void swim(Bloom j, float dt) {
+        float before = j.ph;
+        j.ph = (j.ph + dt / 3.6f) % 1;
+        // quick squeeze, long soft opening
+        j.k = j.ph < .26f ? ease(j.ph / .26f) : 1 - ease(Math.min(1, (j.ph - .26f) / .62f));
+        if (j.ph < .26f) j.v += dt * j.r * .6f;
+        j.v *= exp(-dt * .9f);
+        j.sw += dt; j.lit += dt; j.tap = Math.max(0, j.tap - dt * .4f);
+        float want = -1.08f + .16f * sin(j.sw * .21f);
+        if (holdFor > .4f) want = (float) Math.atan2(p.holdY() - j.y, p.holdX() - j.x);
+        j.ang += (float) Math.atan2(sin(want - j.ang), cos(want - j.ang)) * Math.min(1, dt * .5f);
+        boolean close = holdFor > .4f && len(p.holdX() - j.x, p.holdY() - j.y) < j.r;
+        float sp = close ? 0 : j.v + j.r * .03f;
+        j.x += cos(j.ang) * sp * dt; j.y += sin(j.ang) * sp * dt;
+        for (Bloom o : list) {                  // keep some water between them
+            if (o == j) continue;
+            float dx = j.x - o.x, dy = j.y - o.y, d = len(dx, dy), room = (j.r + o.r) * 1.15f;
+            if (d == 0) d = 1;
+            if (d < room) { j.x += dx / d * (room - d) * dt * .35f; j.y += dy / d * (room - d) * dt * .35f; }
+        }
+        if (before < .2f && j.ph >= .2f) {
+            float bx = j.x - cos(j.ang) * j.r * .9f, by = j.y - sin(j.ang) * j.r * .9f;
+            p.splash(bx, by, j.r * .55f, 2.2f * j.a);
+            if (j.lit > 0 && j.lit < 3) sparkle(bx, by, 7, j.coat[2]);
+        }
+        if (holdFor <= .4f && (j.x > p.cols + j.r * 1.3f || j.y < -j.r * 2.2f || j.x < -j.r * 3 || j.y > p.rows + j.r * 3)) {
+            float nx = 0, best = -1;            // come back from below, away from the others
+            for (int i = 0; i < 5; i++) {
+                float x = p.cols * p.rand(-.05f, p.cols > p.rows ? .8f : .45f), room = 1e9f;
+                for (Bloom o : list) if (o != j) room = Math.min(room, len(o.x - x, o.y - p.rows));
+                if (room > best) { best = room; nx = x; }
+            }
+            float ny = p.rows + j.r * .9f, dx = nx - j.x, dy = ny - j.y;
+            j.x = nx; j.y = ny; j.ang = -1.08f;
+            for (Chain c : j.chains) for (int k = 0; k < c.x.length; k++) { c.x[k] += dx; c.y[k] += dy; }
+        }
+        float fx = cos(j.ang), fy = sin(j.ang), W = j.r * (1 - .26f * j.k);
+        for (Chain c : j.chains) {
+            boolean arm = c.i < 4;
+            float back = arm ? .12f : .05f;
+            c.x[0] = j.x - fy * c.side * W * .94f - fx * j.r * back;
+            c.y[0] = j.y + fx * c.side * W * .94f - fy * j.r * back;
+            for (int k = 1; k < c.x.length; k++) {
+                float s = k / (float) c.x.length;
+                float wave = sin(j.sw * 1.7f - k * .5f + c.i * 1.9f) * j.r * (arm ? .34f : .26f) * s;
+                float out = c.side * j.r * (arm ? .18f : .34f) * (1 - j.k);
+                float qx = c.x[k] + (-fx * j.r * .34f - fy * (wave + out)) * dt;
+                float qy = c.y[k] + (-fy * j.r * .34f + fx * (wave + out)) * dt;
+                float dx = qx - c.x[k - 1], dy = qy - c.y[k - 1], d = len(dx, dy);
+                if (d == 0) d = 1;
+                c.x[k] = c.x[k - 1] + dx / d * c.seg; c.y[k] = c.y[k - 1] + dy / d * c.seg;
             }
         }
     }
 
-    private void floor() {
-        float t = p.t, lit = .28f + .72f * sunUp;
-        int cols = p.cols, rows = p.rows;
-        for (int x = 0; x < cols; x++) {
-            float top = bed + Pond.sin(x * .05f) * 2.5f + Pond.sin(x * .13f + 1);
-            for (int y = (int) top; y < rows; y++) {
-                int n = (x * 374761 + y * 668265) % 97;
-                p.put(x, y, (150 - n % 5 * 9) * lit, (130 - n % 5 * 7) * lit, (104 - n % 3 * 5) * lit, .9f, n % 4 == 0 ? SL : H);
-            }
-        }
-        for (int i = 0; i < cols / 5; i++) {                   // seagrass, leaning with the swell
-            float x = (i * 37 + i * i % 11) % cols, base = bed + 2 + (i * 7) % 6;
-            float tall = p.unit * (.05f + (i * 29 % 10) * .012f);
-            for (int q = 0; q < tall; q++) {
-                float sway = Pond.sin(t * .8f + i + q * .09f) * q * q / (tall * tall) * p.unit * .04f;
-                p.put(x + sway, base - q, (40 + q) * lit, (128 + q * 2) * lit, (92 + q) * lit, .92f, V);
-            }
-        }
-        for (int i = 0; i < 3; i++) {                          // coral heads
-            float cx = cols * (.12f + .37f * i), cy = bed + 3, rad = p.unit * (.07f - .012f * i);
-            float cr = i == 1 ? 150 : 214, cg = i == 1 ? 90 : 96, cb = i == 1 ? 168 : 100;
-            for (float a = -1.3f; a <= 1.3f; a += .29f) {
-                for (float q = 0; q < rad; q += 1) {
-                    float bend = a + Pond.sin(q * .5f + i) * .12f;
-                    p.put(cx + Pond.sin(bend) * q, cy - Pond.cos(bend) * q, cr * lit, cg * lit, cb * lit, 1, DOT);
-                }
-                p.put(cx + Pond.sin(a) * rad, cy - Pond.cos(a) * rad, 250 * lit, 190 * lit, 180 * lit, 1, DOT);
+    // ---- the water: dark, textured by a slow diagonal current, lit from far above
+
+    private void sea(float t) {
+        int C = p.cols, R = p.rows;
+        float tr = mix(8, 16, day), tg = mix(30, 62, day), tb = mix(66, 104, day), glow = .35f + .65f * day;
+        float drift = sin(t * .09f) * 2;
+        for (int y = 0; y < R; y++) {
+            for (int x = 0; x < C; x++) {
+                float u = x / (float) C, v = y / (float) R;
+                float d = clamp((1 - u) * .34f + v * .78f, 0, 1);
+                float along = x * .5f - y * .87f, across = x * .87f + y * .5f;
+                float w1 = sin(across * .13f + 2.2f * sin(along * .035f - t * .22f) + t * .16f);
+                float w2 = sin(across * .071f - along * .028f + 1.7f * sin(along * .051f + t * .13f) - t * .11f);
+                float c = Math.max(0, 1 - Math.abs(w1 + w2) * 1.5f);
+                c *= c;
+                float ray = Math.max(0, sin((x * .9f + y * .42f) * .085f + drift)) * Math.max(0, 1 - v * 1.5f);
+                ray = ray * ray * ray * ray * ray * glow;
+                float dim = c * (.4f + .6f * day);
+                int i = y * C + x, k = i * 3, n = (x * 374761 + y * 668265) % 97;
+                p.buf[k] = mix(tr, 3, d) + dim * 9 * (1 - d * .6f) + ray * 20;
+                p.buf[k + 1] = mix(tg, 9, d) + dim * 30 * (1 - d * .6f) + ray * 58;
+                p.buf[k + 2] = mix(tb, 26, d) + dim * 40 * (1 - d * .55f) + ray * 62;
+                p.shp[i] = (byte) (c > .45f ? SL : ray > .35f ? DOT : n % 9 == 0 ? V : n % 13 == 0 ? SL : H);
             }
         }
     }
 
-    private void draw(Bloom j) {
-        float r = j.r * j.size;
-        int[] coat = COATS[j.coat];
-        float lit = .62f + .38f * sunUp, shine = Math.max(j.glow, sleep * (.42f + .14f * Pond.sin(j.ph * 1.1f)));
-        float cr = coat[0] * lit, cg = coat[1] * lit, cb = coat[2] * lit;
-        cr += (255 - cr) * j.glow * .45f; cg += (255 - cg) * j.glow * .45f; cb += (255 - cb) * j.glow * .45f;
-        float wide = r * (1.05f - .28f * j.squeeze), tall = r * (.72f + .22f * j.squeeze);
-        float c = Pond.cos(j.lean), s = Pond.sin(j.lean);
-
-        if (shine > .05f) {                                    // the halo
-            float reach = r * (1.9f + j.glow * .8f);
-            for (int y = (int) (j.y - reach); y <= j.y + reach; y++) {
-                for (int x = (int) (j.x - reach); x <= j.x + reach; x++) {
-                    float d = Pond.len(x - j.x, y - j.y) / reach;
-                    if (d < 1) p.put(x, y, coat[0], coat[1], coat[2], (1 - d) * (1 - d) * shine * .75f, DOT);
-                }
-            }
-        }
-        // long fine tentacles first, then the bell, then the frilled arms over it
-        for (int a = 0; a < ARMS; a++) {
-            if (a >= 3 && a <= 5) continue;
-            for (int k = 1; k < LINKS; k++) {
-                int i = a * LINKS + k;
-                float fade = 1 - k / (float) LINKS;
-                thread(j.px[i - 1], j.py[i - 1], j.px[i], j.py[i], cr, cg, cb, (.25f + .5f * fade) * (.8f + shine * .4f));
-            }
-        }
-        // the bell, in its own tilted frame: u across, w up
-        float step = .8f;
-        for (float w = -tall * .12f; w <= tall; w += step) {
-            float frac = Pond.clamp(w / tall, 0, 1);
-            float half = wide * (float) Math.sqrt(Math.max(0, 1 - frac * frac));
-            for (float u = -half; u <= half; u += step) {
-                if (w < 0 && Pond.sin(u / wide * 11) < .2f) continue;          // scalloped hem
-                float edge = Pond.len(u / wide, frac);
-                float a = .2f + .55f * edge * edge * edge + j.glow * .2f;
-                float pale = frac > .5f && u < 0 && u > -half * .6f ? 34 : 0;       // a glint on top
-                if (w < r * .1f) { a = .85f; pale = 40; }
-                p.put(j.x + u * c + w * s, j.y + u * s - w * c, cr + pale, cg + pale, cb + pale, a, DOT);
-            }
-        }
-        if (!j.baby) {                                         // the four loops seen through the bell
-            for (int q = -1; q <= 1; q++) {
-                float u = q * wide * .34f, w = tall * (q == 0 ? .56f : .4f);
-                for (float ang = 0; ang < 6.28f; ang += .7f) {
-                    float du = u + Pond.cos(ang) * r * .13f, dw = w + Pond.sin(ang) * r * .11f;
-                    p.put(j.x + du * c + dw * s, j.y + du * s - dw * c, cr + 60, cg + 50, cb + 55, .8f, DOT);
-                }
-            }
-        }
-        for (int a = 3; a <= 5; a++) {
-            for (int k = 1; k < LINKS - 3; k++) {
-                int i = a * LINKS + k;
-                float frill = Pond.sin(k * 1.9f + j.ph * 3 + a) * r * .07f;
-                float fade = 1 - k / (float) LINKS;
-                thread(j.px[i - 1] + frill, j.py[i - 1], j.px[i] - frill, j.py[i], cr + 36, cg + 30, cb + 34, .7f * fade + .15f);
-                if (r > 7) p.put(j.px[i] + 1, j.py[i], cr, cg, cb, .5f * fade, DOT);
+    /** The pushed water bends what is behind it, in the sea's own blue. */
+    private void wake() {
+        int C = p.cols, rows = p.rows;
+        float[] hA = p.hA, buf = p.buf, tmp = p.tmp;
+        System.arraycopy(buf, 0, tmp, 0, buf.length);
+        for (int y = 1; y < rows - 1; y++) {
+            for (int x = 1; x < C - 1; x++) {
+                int i = y * C + x;
+                float gx = hA[i + 1] - hA[i - 1], gy = hA[i + C] - hA[i - C];
+                if (Math.abs(gx) + Math.abs(gy) < .02f) continue;
+                int sx = (int) clamp(Math.round(x + gx * 3), 0, C - 1), sy = (int) clamp(Math.round(y + gy * 3), 0, rows - 1);
+                int k = i * 3, q = (sy * C + sx) * 3;
+                float l = clamp((gy - gx) * 34, -9, 30);
+                buf[k] = tmp[q] + l * .25f; buf[k + 1] = tmp[q + 1] + l * .8f; buf[k + 2] = tmp[q + 2] + l * 1.1f;
             }
         }
     }
 
-    private void thread(float x0, float y0, float x1, float y1, float r, float g, float b, float a) {
-        int n = 1 + (int) Pond.len(x1 - x0, y1 - y0);
-        for (int i = 0; i < n; i++) {
-            float q = i / (float) n;
-            p.put(x0 + (x1 - x0) * q, y0 + (y1 - y0) * q, r, g, b, a, DOT);
+    private void motes(float dt, float lo, float hi) {   // marine snow
+        for (int i = 0; i < snow.length; i += 4) {
+            float z = snow[i + 2], ph = snow[i + 3];
+            if (z < lo || z >= hi) continue;
+            snow[i] += (.6f + z * 1.6f) * dt * 1.2f; snow[i + 1] -= (.5f + z) * dt * 1.5f;
+            if (snow[i] >= p.cols) snow[i] -= p.cols;
+            if (snow[i + 1] < 0) snow[i + 1] += p.rows;
+            float tw = .55f + .45f * sin(p.t * 1.3f + ph * 3), x = snow[i] + sin(p.t * .5f + ph) * 1.5f, y = snow[i + 1];
+            p.put(x, y, 150, 214, 230, (.18f + z * .5f) * tw, DOT);
+            if (z > .9f && tw > .94f) {                  // a brief four-point glint
+                p.put(x - 1, y, 190, 240, 250, .5f, H); p.put(x + 1, y, 190, 240, 250, .5f, H);
+                p.put(x, y - 1, 190, 240, 250, .5f, V); p.put(x, y + 1, 190, 240, 250, .5f, V);
+            }
         }
     }
 
-    private void fry(float dt) {
-        float t = p.t, deep = bed - surf;
-        float cx = p.cols * (.5f + .42f * Pond.sin(t * .09f)), cy = surf + deep * (.45f + .28f * Pond.sin(t * .13f + 1));
-        float lit = .35f + .65f * sunUp, pace = p.unit * (.16f - .09f * sleep);
-        for (Fry f : school) {
-            float dx = cx + Pond.sin(f.ph * 9) * p.unit * .22f - f.x, dy = cy + Pond.cos(f.ph * 5) * p.unit * .14f - f.y;
-            float d = Math.max(1, Pond.len(dx, dy));
-            f.vx += (dx / d * pace - f.vx) * dt * .8f; f.vy += (dy / d * pace - f.vy) * dt * .8f;
-            for (Bloom j : jellies) {                          // the school parts round each bell
-                float ox = f.x - j.x, oy = f.y - j.y, od = Pond.len(ox, oy), near = j.r * j.size * 2;
-                if (od < near && od > .01f) { f.vx += ox / od * pace * dt * 5; f.vy += oy / od * pace * dt * 5; }
+    private void glints(float dt) {
+        for (Iterator<Spark> it = sparks.iterator(); it.hasNext(); ) {
+            Spark s = it.next();
+            s.life -= dt; s.x += s.vx * dt; s.y += s.vy * dt; s.vx *= 1 - dt; s.vy *= 1 - dt * .5f;
+            if (s.life <= 0) { it.remove(); continue; }
+            float a = Math.min(1, s.life);
+            p.put(s.x, s.y, s.col[0], s.col[1], s.col[2], a, DOT);
+            add((int) s.x, (int) s.y + 1, s.col, .14f * a);
+        }
+    }
+
+    private void add(int x, int y, float[] c, float k) {
+        if (x < 0 || y < 0 || x >= p.cols || y >= p.rows) return;
+        int i = (y * p.cols + x) * 3;
+        p.buf[i] += c[0] * k; p.buf[i + 1] += c[1] * k; p.buf[i + 2] += c[2] * k;
+    }
+
+    private void soft(float cx, float cy, float rad, float[] c, float k) {   // a pool of coloured light
+        int x0 = Math.max(0, floor(cx - rad)), x1 = Math.min(p.cols - 1, floor(cx + rad) + 1);
+        int y0 = Math.max(0, floor(cy - rad)), y1 = Math.min(p.rows - 1, floor(cy + rad) + 1);
+        for (int y = y0; y <= y1; y++) {
+            for (int x = x0; x <= x1; x++) {
+                float d = len(x - cx, y - cy) / rad;
+                if (d < 1) add(x, y, c, (1 - d) * (1 - d) * k);
             }
+        }
+    }
+
+    // ---- the smaller lives
+
+    private void school(float dt, float t) {   // lanternfish, each with a row of lights along its belly
+        if (len(leadTx - leadX, leadTy - leadY) < 6) { leadTx = p.cols * p.rand(.1f, .9f); leadTy = p.rows * p.rand(.08f, .7f); }
+        float ld = len(leadTx - leadX, leadTy - leadY);
+        if (ld == 0) ld = 1;
+        leadX += (leadTx - leadX) / ld * 7 * dt; leadY += (leadTy - leadY) / ld * 7 * dt;
+        for (Fish f : fish) {
+            float gx = leadX + f.ox * p.unit * .16f + sin(t * .7f + f.ph) * 3, gy = leadY + f.oy * p.unit * .1f + cos(t * .9f + f.ph) * 2;
+            f.vx += (gx - f.x) * dt * .5f; f.vy += (gy - f.y) * dt * .5f;
+            f.vx *= 1 - dt * .8f; f.vy *= 1 - dt * .8f;
+            float sp = len(f.vx, f.vy);
+            if (sp > 16) { f.vx *= 16 / sp; f.vy *= 16 / sp; }
             f.x += f.vx * dt; f.y += f.vy * dt;
-            float dir = f.vx < 0 ? -1 : 1;
-            float flick = Pond.sin(t * 8 + f.ph * 3) > 0 ? 1 : 0;
-            p.put(f.x, f.y, 226 * lit, 240 * lit, 244 * lit, .95f, H);
-            p.put(f.x - dir, f.y, 180 * lit, 208 * lit, 220 * lit, .9f, H);
-            p.put(f.x - dir * 2, f.y - flick, 150 * lit, 184 * lit, 204 * lit, .7f, DOT);
+            int d = f.vx >= 0 ? 1 : -1, wag = sin(t * 6 + f.ph) > 0 ? 1 : 0;
+            p.put(f.x - d * 3, f.y - wag, 66, 118, 164, .85f, d > 0 ? BS : SL);
+            p.put(f.x - d * 3, f.y + 1 - wag, 66, 118, 164, .85f, d > 0 ? SL : BS);
+            for (int k = -2; k <= 1; k++) p.put(f.x + d * k, f.y, 92, 150, 192, .92f, H);
+            p.put(f.x + d * 2, f.y, 190, 226, 240, .95f, DOT);
+            p.put(f.x, f.y - 1, 60, 104, 156, .8f, H);
+            float blink = .5f + .5f * sin(t * 2.2f + f.ph);
+            for (int k = -1; k <= 1; k += 2) {
+                p.put(f.x + d * k, f.y + 1, 170, 255, 232, .35f + .65f * blink, DOT);
+                add((int) (f.x + d * k), (int) (f.y + 2), LANTERN, .2f * blink);
+            }
         }
     }
 
-    private void turtle(float dt) {
-        if (turtleDir == 0) {
-            if (p.t < turtleAt) return;
-            turtleDir = p.rand(0, 1) < .5f ? -1 : 1;
-            turtleX = turtleDir > 0 ? -p.unit * .3f : p.cols + p.unit * .3f;
-            turtleY = surf + (bed - surf) * p.rand(.2f, .75f);
-        }
-        float s = p.unit * .13f, d = turtleDir, lit = .4f + .6f * sunUp;
-        turtleX += d * p.unit * .07f * dt;
-        turtleY += Pond.sin(p.t * .7f) * p.unit * .012f * dt;
-        float beat = Pond.sin(p.t * 2.1f);
-        for (int far = 0; far < 2; far++) {                    // flippers: the far one is darker
-            float shade = far == 0 ? .65f : 1;
-            float root = turtleX + d * s * (far == 0 ? .28f : .42f);
-            for (float q = 0; q <= 1; q += 1 / s) {
-                float wide = (1 - q * .75f) * s * .22f;
-                for (float w = 0; w <= wide; w += 1) {
-                    p.put(root - d * q * s * .75f - d * w, turtleY + beat * q * s * .85f + s * .12f, 112 * lit * shade, 142 * lit * shade, 92 * lit * shade, 1, DOT);
-                }
-                if (far == 0) continue;
-                p.put(turtleX - d * s * (.72f + q * .34f), turtleY + s * .1f + beat * q * s * -.2f, 100 * lit, 128 * lit, 84 * lit, 1, DOT);
+    private void comb(Comb c, float dt, float t) {   // comb jellies: clear ovals with rows of colour
+        c.y -= dt * 1.1f; c.x += sin(t * .23f + c.ph) * dt * 1.6f;
+        if (c.y < -c.r * 2) { c.y = p.rows + c.r * 2; c.x = p.rand(0, p.cols); }
+        float W = c.r, Hh = c.r * 1.5f;
+        for (int y = floor(c.y - Hh); y <= c.y + Hh; y++) {
+            for (int x = floor(c.x - W); x <= c.x + W; x++) {
+                float s = (x - c.x) / W, v = (y - c.y) / Hh, rr = s * s + v * v;
+                if (rr <= 1) p.put(x, y, 130, 196, 226, rr > .62f ? .5f : .16f, DOT);
             }
-            if (far == 0) {
-                for (float v = -s * .5f; v <= s * .18f; v += .85f) {      // shell
-                    float frac = v < 0 ? v / (s * .5f) : v / (s * .18f);
-                    float half = s * .82f * (float) Math.sqrt(Math.max(0, 1 - frac * frac));
-                    for (float u = -half; u <= half; u += .85f) {
-                        boolean seam = ((int) ((u + s) / (s * .34f)) + (int) ((v + s) / (s * .24f))) % 2 == 0;
-                        float light = seam ? 1.16f : .92f;
-                        p.put(turtleX + u, turtleY + v, 134 * lit * light, 106 * lit * light, 62 * lit * light, 1, DOT);
+        }
+        for (float lane : LANES) {
+            for (int y = floor(c.y - Hh * .82f); y <= c.y + Hh * .82f; y++) {
+                float v = (y - c.y) / Hh, x = c.x + lane * W * (float) Math.sqrt(Math.max(0, 1 - v * v));
+                float h = v * 4 - t * 2.4f + lane * 2, a = Math.max(0, sin(v * 9 - t * 5 + c.ph));
+                p.put(x, y, 150 + 105 * sin(h), 150 + 105 * sin(h + 2.1f), 150 + 105 * sin(h + 4.2f), .3f + .65f * a, V);
+            }
+        }
+    }
+
+    private void string(float dt, float t) {   // now and then a siphonophore, a colony strung like lanterns
+        int n = 46;
+        if (!siph && t > nextSiph) {
+            siph = true;
+            siphDir = p.rand(0, 1) < .5f ? 1 : -1;
+            siphX = siphDir > 0 ? -4 : p.cols + 4;
+            siphY = p.rows * p.rand(.12f, .55f);
+            siphAge = 0;
+        }
+        if (!siph) return;
+        siphAge += dt; siphX += siphDir * dt * 6;
+        float gap = p.unit * .016f;
+        for (int k = n - 1; k >= 0; k--) {
+            float x = siphX - siphDir * k * gap, y = siphY - x * siphDir * .12f + sin(k * .26f - siphAge * 1.4f) * p.unit * .05f;
+            float off = ((k / (float) n - siphAge * .28f) % 1 + 1) % 1 - .5f, wave = exp(-off * off * 60);
+            float fade = 1 - k / (float) n * .6f;
+            p.put(x, y, 130 + 125 * wave, 190 + 60 * wave, 255, (.6f + .4f * wave) * fade, DOT);
+            if (k % 4 == 0) {
+                p.put(x, y + 1, 255, 170, 190, .8f * fade, DOT);
+                p.put(x, y + 2 + (k % 8 == 0 ? 1 : 0), 190, 120, 200, .55f * fade, V);
+                if (wave > .4f) soft(x, y, 4, COLONY, .3f * wave);
+            }
+            if (k == 0) {
+                p.disc(x, y, 1.2f, new Pond.Brush() {
+                    @Override void at(int cx, int cy, float dx, float dy) { p.put(cx, cy, 170, 214, 255, .85f, DOT); }
+                });
+            }
+        }
+        float tail = siphX - siphDir * n * gap;
+        if (siphDir > 0 && tail > p.cols + 8 || siphDir < 0 && tail < -8) { siph = false; nextSiph = t + p.rand(25, 50); }
+    }
+
+    // ---- the floor
+
+    private float ridge(float x) {
+        float U = p.unit;
+        return p.rows - U * (.075f + .035f * sin(x / U * 4.1f) + .02f * sin(x / U * 11.3f + 2));
+    }
+
+    private void paint(Growth o, float x, float y, float f, float a, int mark) {
+        float k = .72f * o.near;
+        p.put(x, y, mix(8, o.coat[0], k) * f, mix(24, o.coat[1], k) * f, mix(48, o.coat[2], k) * f, a, mark);
+    }
+
+    private void floorLife(float t) {
+        for (final Growth o : reef) {
+            final float base = ridge(o.x) + 2 + o.dy;
+            float sway = sin(t * .5f + o.ph) * o.s * .06f;
+            if (o.type == 0) {                  // branching coral, built from discs like the koi
+                for (int b = -2; b <= 2; b++) {
+                    float h = o.s * (1 - Math.abs(b) * .17f);
+                    for (float q = 0; q <= 1; q += .09f) {
+                        final float lift = q;
+                        float x = o.x + b * o.s * .2f * (q + q * q) + sway * q * q, y = base - h * q;
+                        p.disc(x, y, o.s * .075f * (1 - q * .55f), new Pond.Brush() {
+                            @Override void at(int cx, int cy, float dx, float dy) { paint(o, cx, cy, 1.05f - (dx + dy) * .12f + lift * .25f, .96f, DOT); }
+                        });
+                    }
+                    paint(o, o.x + b * o.s * .4f + sway, base - h - 1, 1.7f, .9f, DOT);
+                }
+            } else if (o.type == 1) {           // sea pen: a soft feather that glows at its tips
+                float h = o.s * 1.25f;
+                for (float q = 0; q <= 1; q += 1 / h) {
+                    float x = o.x + sway * 3 * q * q, y = base - h * q;
+                    float w = o.s * .3f * sin(Math.min(1, q * 1.15f) * 3.1f) * (q > .2f ? 1 : 0);
+                    paint(o, x, y, 1.25f, .95f, V);
+                    if (((int) y & 1) != 0) continue;
+                    for (int l = 1; l <= w; l++) {
+                        paint(o, x - l, y - l * .5f, 1.05f, .85f, BS);
+                        paint(o, x + l, y - l * .5f, 1.05f, .85f, SL);
+                        if (l + 1 > w) {
+                            float g = .5f + .5f * sin(t * 1.6f + q * 7 + o.ph);
+                            paint(o, x - l - 1, y - l * .5f - 1, 1.3f + g, g, DOT);
+                            paint(o, x + l + 1, y - l * .5f - 1, 1.3f + g, g, DOT);
+                        }
                     }
                 }
-                for (float u = -s * .7f; u <= s * .7f; u += .85f) p.put(turtleX + u, turtleY + s * .2f, 224 * lit, 208 * lit, 150 * lit, 1, DOT);
+            } else if (o.type == 2) {           // glass sponge: a lattice vase
+                float h = o.s * .85f;
+                for (float q = 0; q <= 1; q += 1 / h) {
+                    float y = base - h * q, w = o.s * (.13f + .17f * q * q);
+                    for (float l = -w; l <= w; l++) {
+                        boolean edge = Math.abs(l) > w - 1.2f || q > .93f, lat = ((Math.round(l) + Math.round(y)) & 1) == 0;
+                        p.put(o.x + l + sway * q, y, mix(8, 120 + o.coat[0] * .3f, o.near), mix(24, 160 + o.coat[1] * .25f, o.near),
+                                mix(48, 190 + o.coat[2] * .2f, o.near), edge ? .85f : lat ? .5f : .2f, edge ? DOT : l < 0 ? BS : SL);
+                    }
+                }
+            } else {                            // anemone: a low dome with waving arms
+                p.disc(o.x, base, o.s * .28f, new Pond.Brush() {
+                    @Override void at(int cx, int cy, float dx, float dy) { if (dy <= 1) paint(o, cx, cy, .9f - (dx + dy) / o.s * .6f, .95f, DOT); }
+                });
+                for (int a = -4; a <= 4; a++) {
+                    for (float q = 0; q <= 1; q += .14f) {
+                        float x = o.x + a * o.s * .06f * (1 + q * 1.8f) + sin(t * 1.1f + a + q * 3) * q * 1.6f;
+                        float y = base - o.s * (.22f + q * (.42f - Math.abs(a) * .035f));
+                        paint(o, x, y, 1 + q * .5f, .9f, q > .85f ? DOT : a < 0 ? BS : SL);
+                    }
+                }
             }
         }
-        float hx = turtleX + d * s * 1.04f, hy = turtleY - s * .06f, hr = s * .24f;
-        for (int y = (int) (hy - hr); y <= hy + hr; y++) {
-            for (int x = (int) (hx - hr * 1.3f); x <= hx + hr * 1.3f; x++) {
-                float ex = (x - hx) / 1.3f, ey = y - hy;
-                if (ex * ex + ey * ey <= hr * hr) p.put(x, y, 126 * lit, 158 * lit, 100 * lit, 1, DOT);
+        float U = p.unit;
+        for (int x = 0; x < p.cols; x++) {
+            float top = ridge(x);
+            for (int y = (int) top; y < p.rows; y++) {
+                int n = (x * 7349 + y * 9151) % 89;
+                float lit = y < top + 1.5f ? 1.7f : Math.max(.5f, 1 - (y - top) / (U * .09f));
+                p.put(x, y, 15 * lit, 34 * lit, 56 * lit, .97f, n < 8 ? DOT : n < 34 ? SL : n < 52 ? BS : H);
             }
         }
-        p.put(hx + d * hr * .5f, hy - hr * .3f, 16, 20, 18, 1, DOT);
-        if (turtleX < -p.unit * .4f || turtleX > p.cols + p.unit * .4f) { turtleDir = 0; turtleAt = p.t + p.rand(45, 100); }
     }
 
-    private void glitter(float dt) {
-        if (sleep > .4f && p.rand(0, 1) < dt * 3) sparkle(p.rand(0, p.cols), p.rand(surf, bed), 1, 5);
-        for (int i = sparks.size() - 1; i >= 0; i--) {
-            Spark s = sparks.get(i);
-            s.life -= dt;
-            if (s.life <= 0) { sparks.remove(i); continue; }
-            s.y += s.vy * dt;
-            s.x += Pond.sin(s.life * 4) * 2 * dt;
-            int[] coat = COATS[s.coat];
-            p.put(s.x, s.y, coat[0] + 30, coat[1] + 30, coat[2] + 30, Math.min(1, s.life), DOT);
+    // ---- the jellyfish
+
+    /** How brightly the wave is passing over a point s of the way from crown to tip. */
+    private float wave(Bloom j, float s) {
+        if (j.lit < 0 || j.lit > 3.2f) return 0;
+        float d = s - (j.lit * .75f - .1f);
+        return exp(-d * d * 26) * (1 - j.lit / 4);
+    }
+
+    private static void fade(float[] out, float a, float[] c) {
+        out[0] = mix(14, c[0], a); out[1] = mix(48, c[1], a); out[2] = mix(86, c[2], a);
+    }
+
+    private void halo(Bloom j) {
+        float on = j.lit > 0 && j.lit < 3.2f ? sin(j.lit / 3.2f * 3.14159f) : 0;
+        soft(j.x, j.y, j.r * (2.3f + on * .5f), j.coat[1], (.13f + .1f * j.k + (.3f + .14f * (1 - day)) * on + .2f * j.tap) * j.a);
+    }
+
+    private void tentacles(Bloom j) {
+        fade(rim, j.a, j.coat[2]);
+        fade(body, j.a, j.coat[1]);
+        for (int m = 4; m < j.chains.length; m++) {
+            Chain c = j.chains[m];
+            int n = c.x.length;
+            for (int k = 1; k < n; k++) {
+                float s = k / (float) n, lag = s - (j.ph * 1.5f + c.i * .013f - .15f);
+                float bead = exp(-lag * lag * 130) * .7f + wave(j, .35f + s * 1.4f);
+                int steps = Math.max(1, (int) Math.ceil(c.seg * 1.4f));
+                float[] tone = bead > .35f ? rim : body;
+                float a = clamp((.72f - s * .55f) + bead * .5f, 0, 1) * j.a;
+                for (int q = 0; q < steps; q++) {
+                    p.put(mix(c.x[k - 1], c.x[k], q / (float) steps), mix(c.y[k - 1], c.y[k], q / (float) steps), tone[0], tone[1], tone[2], a, DOT);
+                }
+                if (bead > .5f) add((int) c.x[k], (int) c.y[k], j.coat[2], .3f * j.a * Math.min(1, bead));
+            }
+        }
+    }
+
+    private void oral(final Bloom j) {
+        fade(body, j.a, j.coat[1]);
+        fade(rim, j.a, j.coat[2]);
+        fade(deep, j.a, j.coat[0]);
+        for (int m = 0; m < 4; m++) {
+            Chain c = j.chains[m];
+            int n = c.x.length;
+            for (int k = n - 1; k >= 0; k--) {
+                final float s = k / (float) (n - 1);
+                int u = Math.max(0, k - 1), d = Math.min(n - 1, k + 1);
+                float ax = c.x[u] - c.x[d], ay = c.y[u] - c.y[d], l = len(ax, ay);
+                if (l == 0) l = 1;
+                final float tx = ax / l, ty = ay / l;
+                final float w = Math.max(.6f, j.r * (.15f * (1 - s) + .03f) * (1 + .5f * sin(k * 1.55f - j.sw * 2.4f + c.i * 2)));
+                final float glow = 1 + wave(j, .3f + s * .8f) * .8f;
+                p.disc(c.x[k], c.y[k], w, new Pond.Brush() {
+                    @Override void at(int x, int y, float dx, float dy) {
+                        float e = (-dx * ty + dy * tx) / w;
+                        float[] tone = e > .55f ? rim : Math.abs(e) < .3f ? body : deep;
+                        p.put(x, y, tone[0] * glow, tone[1] * glow, tone[2] * glow, (e > .55f ? .85f : .7f) * (1 - s * .5f) * j.a, e < -.55f ? BS : DOT);
+                    }
+                });
+            }
+        }
+    }
+
+    private void toward(float[] c, float k) {
+        col[0] = mix(col[0], c[0], k); col[1] = mix(col[1], c[1], k); col[2] = mix(col[2], c[2], k);
+    }
+
+    private void bell(Bloom j) {
+        float fx = cos(j.ang), fy = sin(j.ang);
+        float W = j.r * (1.04f - .28f * j.k), Hh = j.r * (.76f + .34f * j.k), under = j.r * .24f * (1 - j.k);
+        fade(deep, j.a, j.coat[0]);
+        fade(body, j.a, j.coat[1]);
+        fade(rim, j.a, j.coat[2]);
+        fade(core, j.a, j.coat[3]);
+        int R = (int) Math.ceil(Math.max(W, Hh) + 3);
+        for (int y = floor(j.y - R); y <= j.y + R; y++) {
+            if (y < 0 || y >= p.rows) continue;
+            for (int x = floor(j.x - R); x <= j.x + R; x++) {
+                float dx = x - j.x, dy = y - j.y;
+                float u = dx * fx + dy * fy, s = (-dx * fy + dy * fx) / W;   // u up the bell, s across it
+                if (Math.abs(s) > 1.04f) continue;
+                float lap = sin(s * 13 + 1.2f);
+                float edge = -under * (1 - s * s) * .2f - j.r * .06f * (lap > 0 ? lap : 0);
+                float up = u > 0 ? u / Hh : 0, rr = s * s + up * up;
+                if (u >= edge && rr <= 1) {
+                    float nz = (float) Math.sqrt(Math.max(0, 1 - rr));
+                    float lit = clamp(.55f + .5f * (s * .45f + (u / Hh) * .65f) + nz * .25f, .35f, 1.3f);
+                    System.arraycopy(deep, 0, col, 0, 3);
+                    toward(body, clamp(lit - .15f, 0, 1));
+                    toward(rim, ease(clamp((rr - .45f) / .55f, 0, 1)) * .85f);
+                    int mark = DOT;
+                    float al = .9f;
+                    float ang = (float) Math.atan2(s, u / Hh + .08f);
+                    if (Math.abs(sin(ang * 8)) < .2f && rr > .2f && rr < .86f) {
+                        toward(rim, .55f);
+                        mark = Math.abs(ang) < .4f ? V : ang > 0 ? SL : BS;
+                    }
+                    for (int m = 0; m < 4; m++) {          // the four rings of light inside
+                        float gs = ((m & 1) != 0 ? 1 : -1) * (m < 2 ? .27f : .19f), gu = m < 2 ? .34f : .66f, gr = m < 2 ? .2f : .17f;
+                        float d = len((s - gs) / gr, (u / Hh - gu) / (gr * 1.15f));
+                        if (d < 1 && d > .42f) toward(core, .85f);
+                    }
+                    if (u / Hh > .62f && s > .12f && s < .5f && rr < .84f && rr > .62f) { System.arraycopy(rim, 0, col, 0, 3); al = 1; }
+                    float wave = wave(j, (1 - u / Hh) * .5f);
+                    if (wave > .05f) toward(rim, Math.min(.8f, wave));
+                    float boost = 1 + .3f * j.tap + .1f * j.k + .35f * wave;
+                    p.put(x, y, col[0] * boost, col[1] * boost, col[2] * boost, al * j.a, mark);
+                    if (u < edge + 1.3f) p.put(x, y, rim[0] * boost, rim[1] * boost, rim[2] * boost, j.a, DOT);
+                } else if (u < edge && u > -under && Math.abs(s) < .92f * (1 - (-u / (under + .01f)) * .25f)) {
+                    System.arraycopy(deep, 0, col, 0, 3);
+                    toward(body, Math.abs(s) * .7f);
+                    p.put(x, y, col[0], col[1], col[2], .78f * j.a, lap > .3f ? V : H);
+                }
+            }
         }
     }
 }
