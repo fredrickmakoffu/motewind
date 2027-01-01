@@ -30,9 +30,16 @@ Lotus, Ink circle and Folding fan. Any colour with any look, plus time-of-day co
 physics: move to part the dust, hold to gather it. Haze is painted in one full-screen shader pass in `glow.frag`, not
 drawn from grains; the pointer, tilt and wake still move it.
 
+## Using the app (Android)
+
+The first screen is one gallery of every wallpaper. Tap one to see it live, then use the bar at the bottom:
+**Adjust** (colour, grain, fine tune), **Video**, **More** (full screen, breathe, screensaver) and **Set wallpaper**.
+Trying a look does not change your live wallpaper until you set it. Run `python3 tools/gen_thumbs.py` after changing
+how a look is drawn, to refresh its thumbnail (needs Playwright and Pillow).
+
 ## Make a video (Android)
 
-Open the app and tap "Make a video". It draws your current look off-screen at a fixed 60 fps straight into the phone's
+Open a wallpaper and tap "Video". It draws that look off-screen at a fixed 60 fps straight into the phone's
 video encoder (1080p or 1440p), playing a scripted finger swipe, hold, tilt, wake or a showreel of all of them. It is not
 a screen recording, so no frames are dropped and the grain is not smeared. Share it from the share sheet or save it to
 the Gallery. The scripts live in `ClipScript.java`; `Recorder.java` does the encoding.
@@ -46,7 +53,7 @@ Needs Debian or Ubuntu packages `aapt apksigner zipalign dalvik-exchange android
 If `signing.keystore` is missing, `build.sh` creates one. An APK signed with a different key will not install over one
 signed with another, so keep your key. It is deliberately not in this repository.
 
-Open the app, tap "Preview and set wallpaper". The lock screen is not guaranteed for third-party live wallpapers on
+Open a wallpaper and tap "Set wallpaper". The lock screen is not guaranteed for third-party live wallpapers on
 Samsung; the app has a screensaver (Daydream) as well.
 
 ## Desktop (Fedora and other Linux)

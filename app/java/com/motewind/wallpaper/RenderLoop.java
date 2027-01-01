@@ -110,19 +110,27 @@ final class RenderLoop implements Choreographer.FrameCallback,
         });
     }
 
+    private final SharedPreferences source;
+
     RenderLoop(Context c) {
+        this(c, Config.prefs(c));
+    }
+
+    /** Draws the choices held in the given preferences: the live ones, or the wallpaper screen's copy. */
+    RenderLoop(Context c, SharedPreferences choices) {
         app = c.getApplicationContext();
+        source = choices;
         scene = DustRenderer.loadScene(app);
-        scene.options = Config.load(app);
+        scene.options = Config.load(app, source);
         renderer.scene = scene;
         thread.start();
         handler = new Handler(thread.getLooper());
-        Config.prefs(app).registerOnSharedPreferenceChangeListener(this);
+        source.registerOnSharedPreferenceChangeListener(this);
     }
 
     @Override
     public void onSharedPreferenceChanged(SharedPreferences p, String key) {
-        final Options fresh = Config.load(app);
+        final Options fresh = Config.load(app, source);
         handler.post(new Runnable() {
             @Override public void run() {
                 scene.options = fresh;
@@ -181,7 +189,7 @@ final class RenderLoop implements Choreographer.FrameCallback,
                 listen();
             }
         });
-        Config.prefs(app).unregisterOnSharedPreferenceChangeListener(this);
+        source.unregisterOnSharedPreferenceChangeListener(this);
         thread.quitSafely();
     }
 

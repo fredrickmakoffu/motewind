@@ -115,7 +115,7 @@ final class Recorder implements Runnable {
 
             DustRenderer renderer = new DustRenderer();
             Scene scene = DustRenderer.loadScene(app);
-            scene.options = ClipScript.prepare(Config.load(app), clip);
+            scene.options = ClipScript.prepare(Config.load(app, Config.preview(app)), clip);
             renderer.scene = scene;
             if (!renderer.init(app)) throw new IllegalStateException("Shader failed to build");
             renderer.resize(w, h);

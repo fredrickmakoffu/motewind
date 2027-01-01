@@ -9,8 +9,52 @@ final class Config {
         return c.getSharedPreferences("motewind3", Context.MODE_PRIVATE);
     }
 
+    /** The wallpaper screen works on a copy, so trying a look does not change the live wallpaper. */
+    static SharedPreferences preview(Context c) {
+        return c.getSharedPreferences("motewind3.preview", Context.MODE_PRIVATE);
+    }
+
+    static void beginPreview(Context c, Looks.Look look) {
+        load(c);     // brings an old saved grain size up to date before it is copied
+        SharedPreferences.Editor e = preview(c).edit().clear();
+        copy(prefs(c), e);
+        choose(e, look);
+        e.apply();
+    }
+
+    static void resetPreview(Context c, Looks.Look look) {
+        SharedPreferences.Editor e = preview(c).edit().clear();
+        choose(e, look);
+        e.apply();
+    }
+
+    static void commitPreview(Context c) {
+        SharedPreferences.Editor e = prefs(c).edit().clear();
+        copy(preview(c), e);
+        e.apply();
+    }
+
+    private static void choose(SharedPreferences.Editor e, Looks.Look look) {
+        e.putInt("grainV", 2);     // grain sizes saved from here on use the current list
+        e.putInt("style", look.style);
+        if (look.variantKey() != null) e.putInt(look.variantKey(), look.variant);
+        // The shape schedule counts from the moment you pick, so the one you tapped is the one you see.
+        long ms = System.currentTimeMillis();
+        e.putLong("pickedAt", (ms + java.util.TimeZone.getDefault().getOffset(ms)) / 1000);
+    }
+
+    private static void copy(SharedPreferences from, SharedPreferences.Editor to) {
+        for (java.util.Map.Entry<String, ?> v : from.getAll().entrySet()) {
+            if (v.getValue() instanceof Integer) to.putInt(v.getKey(), (Integer) v.getValue());
+            else if (v.getValue() instanceof Long) to.putLong(v.getKey(), (Long) v.getValue());
+        }
+    }
+
     static Options load(Context c) {
-        SharedPreferences p = prefs(c);
+        return load(c, prefs(c));
+    }
+
+    static Options load(Context c, SharedPreferences p) {
         Options o = new Options();
         o.density = get(p, "density", o.density, Options.DENSITY.length);
         o.speed = get(p, "speed", o.speed, Options.SPEED.length);
@@ -37,7 +81,6 @@ final class Config {
         o.style = get(p, "style", o.style, Options.STYLE_NAMES.length);
         o.pond = get(p, "pond", o.pond, Options.POND_NAMES.length);
         o.pondKind = get(p, "pondKind", o.pondKind, Options.POND_KIND_NAMES.length);
-        if (o.pondKind == 3) o.pondKind = 2;     // the removed crossing
         if (o.pondKind == 3) o.pondKind = 2;     // the removed crossing
         o.toads = get(p, "toads", o.toads, Options.TOAD_NAMES.length);
         o.pickedAt = p.getLong("pickedAt", 0L);
