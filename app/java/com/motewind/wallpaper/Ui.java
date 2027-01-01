@@ -39,7 +39,7 @@ final class Ui {
     static void label(LinearLayout into, String s) {
         Context c = into.getContext();
         TextView t = text(c, s, 13, MUTED);
-        t.setPadding(dp(c, 20), dp(c, 12), dp(c, 20), dp(c, 4));
+        t.setPadding(dp(c, 20), dp(c, 20), dp(c, 20), dp(c, 8));
         into.addView(t);
     }
 
@@ -61,8 +61,8 @@ final class Ui {
             final int index = i;
             TextView t = text(c, names[i], 15, Color.WHITE);
             t.setGravity(Gravity.CENTER);
-            t.setMinHeight(dp(c, 44));
-            t.setPadding(dp(c, 16), dp(c, 8), dp(c, 16), dp(c, 8));
+            t.setMinHeight(dp(c, 48));
+            t.setPadding(dp(c, 20), dp(c, 10), dp(c, 20), dp(c, 10));
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2);
             p.setMargins(dp(c, 4), 0, dp(c, 4), 0);
             paint(t, i == selected);
@@ -111,4 +111,38 @@ final class Ui {
         into.addView(t, p);
         return t;
     }
+
+    /** One choice in a list: a name, a line about it, and a ring round the chosen one. */
+    static void option(LinearLayout into, String name, String note, boolean on, final Runnable tap) {
+        Context c = into.getContext();
+        LinearLayout card = new LinearLayout(c);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setMinimumHeight(dp(c, 64));
+        card.setPadding(dp(c, 20), dp(c, 10), dp(c, 20), dp(c, 10));
+        GradientDrawable bg = round(c, CHIP, 18);
+        if (on) bg.setStroke(dp(c, 2), ACCENT);
+        card.setBackground(bg);
+        card.addView(text(c, name, 16, on ? ACCENT : Color.WHITE));
+        if (note != null) card.addView(text(c, note, 13, MUTED));
+        card.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { tap.run(); }
+        });
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
+        p.setMargins(dp(c, 16), dp(c, 5), dp(c, 16), dp(c, 5));
+        into.addView(card, p);
+    }
+
+    /** The second choice under a main button. */
+    static void link(LinearLayout into, String s, final Runnable tap) {
+        Context c = into.getContext();
+        TextView t = text(c, s, 15, ACCENT);
+        t.setGravity(Gravity.CENTER);
+        t.setMinHeight(dp(c, 52));
+        t.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { tap.run(); }
+        });
+        into.addView(t, new LinearLayout.LayoutParams(-1, -2));
+    }
+
 }

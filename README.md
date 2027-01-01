@@ -32,10 +32,11 @@ drawn from grains; the pointer, tilt and wake still move it.
 
 ## Using the app (Android)
 
-The first screen is one gallery of every wallpaper. Tap one to see it live, then use the bar at the bottom:
-**Adjust** (colour, grain, fine tune), **Video**, **More** (full screen, breathe, screensaver) and **Set wallpaper**.
-Trying a look does not change your live wallpaper until you set it. Run `python3 tools/gen_thumbs.py` after changing
-how a look is drawn, to refresh its thumbnail (needs Playwright and Pillow).
+The gallery shows your wallpaper large at the top, then a shelf of pictures for each family. Tap one to see
+it live. The bar at the bottom has **Adjust**, **Video**, **Breathe**, **Screensaver** and **Set wallpaper**;
+**Full screen** is in the top corner. Trying a look does not change your live wallpaper until you set it.
+Run `python3 tools/gen_thumbs.py` after changing how a look is drawn, to refresh its picture
+(needs moderngl, Pillow and Playwright).
 
 ## Make a video (Android)
 

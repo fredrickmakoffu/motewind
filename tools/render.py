@@ -63,6 +63,7 @@ class Sim:
             gprog['uRes'].value = self.size
             gprog['uPal'].write(struct.pack('18f', *self.u['uPal'])); gprog['uPhase'].value = self.u['uPhase'][0]
             gprog['uAmount'].value = self.u['uAmount'][0]
+            gprog['uHaze'].value = 0          # left over from a haze rendered earlier
             gprog['uBack'].value = self.u['uBack'][0]; gprog['uBackAmt'].value = self.u['uBackAmt'][0]
             gvao.render(moderngl.TRIANGLES, vertices=3)
         for name, v in self.u.items():

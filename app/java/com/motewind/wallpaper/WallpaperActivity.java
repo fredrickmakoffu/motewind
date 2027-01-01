@@ -39,21 +39,24 @@ import java.util.Date;
 import java.util.Locale;
 
 /**
- * One wallpaper, live. The bar at the bottom is the same for every look: Adjust, Video and More open
- * a panel above it, and Set wallpaper applies what you see. Until then the live wallpaper is untouched.
+ * One wallpaper, live. The bar at the bottom names the things you can do. Each opens a panel with a
+ * heading, its choices and one main button, and Video goes one step at a time. Set wallpaper applies
+ * what you see; until then the live wallpaper is untouched.
  */
 public class WallpaperActivity extends Activity implements Recorder.Listener {
-    private static final int ADJUST = 0, VIDEO = 1, MORE = 2;
-    private static final String[] TABS = {"Adjust", "Video", "More"};
+    private static final int ADJUST = 0, VIDEO = 1, BREATHE = 2, SCREENSAVER = 3;
+    private static final String[] TABS = {"Adjust", "Video", "Breathe", "Screensaver"};
+    // The steps of making a video.
+    private static final int READY = 0, MOMENT = 1, QUALITY = 2;
 
     private Looks.Look look;
     private SharedPreferences draft;
     private FrameLayout root;
     private DustView dust;
-    private LinearLayout chrome, panel;
+    private LinearLayout chrome, panel, bottom;
+    private int step = READY;
     private ScrollView sheet;
-    private final TextView[] tabs = new TextView[TABS.length];
-    private TextView apply, back, cue;
+    private TextView apply, back, full, cue;
     private int open = -1;
     private boolean fineOpen, immersive;
 
@@ -100,18 +103,30 @@ public class WallpaperActivity extends Activity implements Recorder.Listener {
         top.setMargins(dp(12), dp(12), 0, 0);
         root.addView(back, top);
 
+        full = Ui.text(this, "Full screen", 14, Color.WHITE);
+        full.setBackground(Ui.round(this, 0xB0000000, 22));
+        full.setPadding(dp(16), dp(12), dp(16), dp(12));
+        full.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { fullScreen(false); }
+        });
+        FrameLayout.LayoutParams corner = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
+        corner.setMargins(0, dp(12), dp(12), 0);
+        root.addView(full, corner);
+
         chrome = new LinearLayout(this);
         chrome.setOrientation(LinearLayout.VERTICAL);
-        GradientDrawable bg = Ui.round(this, 0xF0101012, 0);
+        GradientDrawable bg = Ui.round(this, 0xF2101012, 0);
         float r = dp(28);
         bg.setCornerRadii(new float[] {r, r, r, r, 0, 0, 0, 0});
         chrome.setBackground(bg);
-        chrome.setPadding(0, dp(8), 0, dp(14));
+        chrome.setPadding(0, dp(12), 0, dp(16));
         chrome.setClickable(true);
 
-        final int tallest = getResources().getDisplayMetrics().heightPixels * 45 / 100;
+        final int screen = getResources().getDisplayMetrics().heightPixels;
         sheet = new ScrollView(this) {
             @Override protected void onMeasure(int w, int h) {
+                // Adjusting needs the wallpaper in view; the steps need room.
+                int tallest = screen * (open == ADJUST ? 48 : 64) / 100;
                 super.onMeasure(w, MeasureSpec.makeMeasureSpec(tallest, MeasureSpec.AT_MOST));
             }
         };
@@ -122,23 +137,24 @@ public class WallpaperActivity extends Activity implements Recorder.Listener {
         sheet.setVisibility(View.GONE);
         chrome.addView(sheet);
 
-        LinearLayout line = new LinearLayout(this);
-        line.setPadding(dp(12), dp(4), dp(12), 0);
+        bottom = new LinearLayout(this);
+        bottom.setPadding(dp(12), dp(4), dp(12), dp(4));
         for (int i = 0; i < TABS.length; i++) {
+            if (i == BREATHE && look.pond()) continue;     // breathing moves grains, which the scenes lack
             final int which = i;
-            TextView t = Ui.text(this, TABS[i], 15, Color.WHITE);
+            TextView t = Ui.text(this, TABS[i], 14, Color.WHITE);
             t.setGravity(Gravity.CENTER);
-            t.setMinHeight(dp(44));
+            t.setMinHeight(dp(52));
+            t.setSingleLine(true);
             Ui.paint(t, false);
             t.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { show(open == which ? -1 : which); }
+                @Override public void onClick(View v) { show(which); }
             });
-            tabs[i] = t;
-            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1f);
-            p.setMargins(dp(4), 0, dp(4), 0);
-            line.addView(t, p);
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2, 1f);
+            p.setMargins(dp(3), 0, dp(3), 0);
+            bottom.addView(t, p);
         }
-        chrome.addView(line);
+        chrome.addView(bottom);
         apply = Ui.button(chrome, "Set wallpaper", new Runnable() {
             @Override public void run() { setWallpaper(); }
         });
@@ -156,10 +172,17 @@ public class WallpaperActivity extends Activity implements Recorder.Listener {
 
     private void show(int which) {
         open = which;
-        for (int i = 0; i < tabs.length; i++) Ui.paint(tabs[i], i == which);
+        step = READY;
         sheet.setVisibility(which < 0 ? View.GONE : View.VISIBLE);
-        apply.setVisibility(which == VIDEO ? View.GONE : View.VISIBLE);   // the video panel has its own button
-        dust.pause(recorder != null);
+        bottom.setVisibility(which < 0 ? View.VISIBLE : View.GONE);
+        // One main button at a time: the other panels bring their own.
+        apply.setVisibility(which < 0 || which == ADJUST ? View.VISIBLE : View.GONE);
+        build();
+        sheet.scrollTo(0, 0);
+    }
+
+    private void go(int next) {
+        step = next;
         build();
         sheet.scrollTo(0, 0);
     }
@@ -170,7 +193,23 @@ public class WallpaperActivity extends Activity implements Recorder.Listener {
         status = null;
         if (open == ADJUST) adjust();
         else if (open == VIDEO) video();
-        else if (open == MORE) more();
+        else if (open == BREATHE) breathing();
+        else if (open == SCREENSAVER) screensaver();
+        sheet.requestLayout();
+    }
+
+    /** Every panel starts the same way: a way back and what you are doing. */
+    private void heading(String title, String note) {
+        TextView t = Ui.text(this, "\u2039  " + title, 20, Color.WHITE);
+        t.setPadding(dp(20), dp(8), dp(20), dp(note == null ? 8 : 2));
+        t.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { onBackPressed(); }
+        });
+        panel.addView(t);
+        if (note == null) return;
+        TextView n = Ui.text(this, note, 13, Ui.MUTED);
+        n.setPadding(dp(20), 0, dp(20), dp(8));
+        panel.addView(n);
     }
 
     // ---- Adjust
@@ -194,6 +233,7 @@ public class WallpaperActivity extends Activity implements Recorder.Listener {
 
     private void adjust() {
         Options o = Config.load(this, draft);
+        heading("Adjust", null);
         if (look.pond()) {
             chips("Light", "pond", Options.POND_NAMES, o.pond);
             if (look.variant == 1) chips("Toads", "toads", Options.TOAD_NAMES, o.toads);
@@ -211,16 +251,19 @@ public class WallpaperActivity extends Activity implements Recorder.Listener {
         });
         if (!fineOpen) return;
         if (!look.pond()) {
+            Ui.label(panel, "Light");
             choice("Glow", "glow", Options.GLOW_NAMES, o.glow, false);
             choice("Edge light", "edge", Options.EDGE_NAMES, o.edge, false);
             choice("Backdrop", "back", Options.BACK_NAMES, o.back, false);
-            choice("Backdrop strength", "backAmt", Options.BACKAMT_NAMES, o.backAmt, false);
+            if (o.back > 0) choice("Backdrop strength", "backAmt", Options.BACKAMT_NAMES, o.backAmt, false);
             if (look.style != 1) choice("Change shape", "shuffle", Options.SHUFFLE_NAMES, o.shuffle, false);
         }
+        Ui.label(panel, "Motion and touch");
         choice("Drift speed", "speed", Options.SPEED_NAMES, o.speed, false);
         choice("Touch response", "feel", Options.FEEL_NAMES, o.feel, false);
         choice("Tilt", "tilt", Options.TILT_NAMES, o.tilt, false);
         choice("Wake and unlock animation", "unlock", Options.UNLOCK_NAMES, o.unlock, false);
+        Ui.label(panel, "Battery");
         choice("Charging colour", "charge", Options.CHARGE_NAMES, o.charge, true);
         choice("Frame rate", "fps", Options.FPS_NAMES, o.fps, true);
         Ui.row(panel, "Back to the defaults", null, new Runnable() {
@@ -287,7 +330,7 @@ public class WallpaperActivity extends Activity implements Recorder.Listener {
             cell.setOrientation(LinearLayout.VERTICAL);
             cell.setGravity(Gravity.CENTER_HORIZONTAL);
             cell.setPadding(dp(8), 0, dp(8), 0);
-            cell.addView(v, new LinearLayout.LayoutParams(dp(44), dp(44)));
+            cell.addView(v, new LinearLayout.LayoutParams(dp(52), dp(52)));
             TextView name = Ui.text(this, own ? "Original" : Options.PALETTE_NAMES[i], 11, Ui.MUTED);
             name.setGravity(Gravity.CENTER);
             cell.addView(name);
@@ -333,32 +376,21 @@ public class WallpaperActivity extends Activity implements Recorder.Listener {
 
     // ---- Video
 
-    private void video() {
-        String[] moments = new String[Recorder.CLIPS.length];
-        for (int i = 0; i < moments.length; i++) moments[i] = Recorder.CLIPS[i] + "  " + (int) Recorder.SECONDS[i] + "s";
-        if (recorder == null) {
-            Ui.chips(panel, "Moment", moments, clip, new Ui.Pick() {
-                @Override public void picked(int i) { clip = i; }
-            });
-            Ui.chips(panel, "Size (1440p makes a bigger file)", Recorder.QUALITY, quality, new Ui.Pick() {
-                @Override public void picked(int i) { quality = i; }
-            });
-        }
-        bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-        bar.setMax(1000);
-        bar.setProgress((int) (done * 1000));
-        bar.setVisibility(recorder == null ? View.GONE : View.VISIBLE);
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, dp(6));
-        p.setMargins(dp(20), dp(12), dp(20), 0);
-        panel.addView(bar, p);
-        status = Ui.text(this, videoStatus, 13, Ui.MUTED);
-        status.setPadding(dp(20), dp(8), dp(20), 0);
-        panel.addView(status);
+    private String momentNote(int i) {
+        String[] about = {"A finger sweeps across", "A finger rests and draws it in", "The phone rocks side to side",
+                "It gathers out of the dark", "A bit of everything"};
+        return about[i] + ", " + (int) Recorder.SECONDS[i] + " seconds";
+    }
 
-        Ui.button(panel, recorder == null ? "Make video" : "Cancel", new Runnable() {
-            @Override public void run() { record(); }
-        });
-        if (recorder == null && last != null && last.isFile()) {
+    private void video() {
+        if (recorder != null) {
+            heading("Making your video", "Keep this screen open.");
+            progressBar();
+            Ui.button(panel, "Cancel", new Runnable() {
+                @Override public void run() { record(); }
+            });
+        } else if (last != null && last.isFile()) {
+            heading("Your video is ready", videoStatus);
             Ui.button(panel, "Share", new Runnable() {
                 @Override public void run() { share(); }
             });
@@ -367,7 +399,67 @@ public class WallpaperActivity extends Activity implements Recorder.Listener {
                     @Override public void run() { saveToGallery(); }
                 });
             }
+            Ui.link(panel, "Make another", new Runnable() {
+                @Override public void run() {
+                    last = null;
+                    videoStatus = "";
+                    go(READY);
+                }
+            });
+        } else if (step == MOMENT) {
+            heading("Choose a moment", "Step 1 of 2");
+            for (int i = 0; i < Recorder.CLIPS.length; i++) {
+                final int k = i;
+                Ui.option(panel, Recorder.CLIPS[i], momentNote(i), i == clip, new Runnable() {
+                    @Override public void run() {
+                        clip = k;
+                        go(QUALITY);
+                    }
+                });
+            }
+        } else if (step == QUALITY) {
+            heading("Choose a size", "Step 2 of 2");
+            String[] about = {"Right for sharing", "Sharper, and a bigger file"};
+            for (int i = 0; i < Recorder.QUALITY.length; i++) {
+                final int k = i;
+                Ui.option(panel, Recorder.QUALITY[i], about[i], i == quality, new Runnable() {
+                    @Override public void run() {
+                        quality = k;
+                        build();
+                    }
+                });
+            }
+            createButton();
+        } else {
+            heading("Make a video", Recorder.CLIPS[clip] + ", " + (int) Recorder.SECONDS[clip] + " seconds, " + Recorder.QUALITY[quality]);
+            if (videoStatus.length() > 0) {          // a cancelled or failed attempt
+                TextView t = Ui.text(this, videoStatus, 13, Ui.MUTED);
+                t.setPadding(dp(20), 0, dp(20), dp(8));
+                panel.addView(t);
+            }
+            createButton();
+            Ui.link(panel, "Change moment or size", new Runnable() {
+                @Override public void run() { go(MOMENT); }
+            });
         }
+    }
+
+    private void createButton() {
+        Ui.button(panel, "Create video", new Runnable() {
+            @Override public void run() { record(); }
+        });
+    }
+
+    private void progressBar() {
+        bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        bar.setMax(1000);
+        bar.setProgress((int) (done * 1000));
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, dp(6));
+        p.setMargins(dp(20), dp(16), dp(20), 0);
+        panel.addView(bar, p);
+        status = Ui.text(this, videoStatus, 13, Ui.MUTED);
+        status.setPadding(dp(20), dp(8), dp(20), dp(8));
+        panel.addView(status);
     }
 
     private void record() {
@@ -379,7 +471,7 @@ public class WallpaperActivity extends Activity implements Recorder.Listener {
         for (File f : ClipProvider.dir(this).listFiles()) if (!f.equals(last)) f.delete();   // keep one clip at a time
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         done = 0f;
-        videoStatus = "Drawing frames. Keep this screen open.";
+        videoStatus = "Drawing frames";
         recorder = new Recorder(this, last, clip, quality, this);
         recorder.start();
         dust.pause(true);   // leave the graphics chip to the recorder
@@ -389,7 +481,7 @@ public class WallpaperActivity extends Activity implements Recorder.Listener {
     @Override
     public void progress(float part) {
         done = part;
-        videoStatus = "Drawing frames, " + (int) (part * 100) + "%. Keep this screen open.";
+        videoStatus = "Drawing frames, " + (int) (part * 100) + "%";
         if (bar != null) bar.setProgress((int) (part * 1000));
         if (status != null) status.setText(videoStatus);
     }
@@ -400,15 +492,13 @@ public class WallpaperActivity extends Activity implements Recorder.Listener {
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         if (file == null) {
             last = null;
-            videoStatus = "Cancelled".equals(error) ? "Cancelled." : "It didn't work: " + error + "\nTry 1080p.";
+            videoStatus = "Cancelled".equals(error) ? "Cancelled." : "It didn't work: " + error + ". Try 1080p.";
         } else {
             videoStatus = "Done, " + (file.length() / 1024 / 1024) + " MB.";
         }
         dust.pause(false);
+        step = READY;
         build();
-        sheet.post(new Runnable() {
-            @Override public void run() { sheet.fullScroll(View.FOCUS_DOWN); }
-        });
     }
 
     private void share() {
@@ -445,20 +535,44 @@ public class WallpaperActivity extends Activity implements Recorder.Listener {
         }
     }
 
-    // ---- More
+    // ---- Breathe
 
-    private void more() {
-        Options o = Config.load(this, draft);
-        Ui.row(panel, "Full screen", "Play with it. Back to return.", new Runnable() {
-            @Override public void run() { fullScreen(false); }
-        });
-        if (!look.pond()) {
-            Ui.row(panel, "Breathe", "Follow the grains in and out.", new Runnable() {
-                @Override public void run() { fullScreen(true); }
+    private void breathing() {
+        int chosen = Config.load(this, draft).pace;
+        heading("Breathe", "Follow the grains in and out.");
+        String[] names = {"Calm", "Box", "Even"};
+        String[] about = {"In for 4, out for 6", "In 4, hold 4, out 4, hold 4", "In for 5, out for 5"};
+        for (int i = 0; i < names.length; i++) {
+            final int k = i;
+            Ui.option(panel, names[i], about[i], i == chosen, new Runnable() {
+                @Override public void run() {
+                    putEverywhere("pace", k);     // remembered for next time
+                    build();
+                }
             });
-            choice("Breathing pace", "pace", Options.PACE_NAMES, o.pace, false);
         }
-        Ui.row(panel, "Use as screensaver", "Applies this look, then opens your screen saver settings.", new Runnable() {
+        Ui.button(panel, "Start", new Runnable() {
+            @Override public void run() { fullScreen(true); }
+        });
+    }
+
+    // ---- Screensaver
+
+    private void screensaver() {
+        int chosen = Config.load(this, draft).dream;
+        heading("Screensaver", "When you touch the screen:");
+        String[] names = {"Play with it", "Close it"};
+        String[] about = {"Double-tap to leave", "Any touch leaves"};
+        for (int i = 0; i < names.length; i++) {
+            final int k = i;
+            Ui.option(panel, names[i], about[i], i == chosen, new Runnable() {
+                @Override public void run() {
+                    putEverywhere("dream", k);
+                    build();
+                }
+            });
+        }
+        Ui.button(panel, "Open screen saver settings", new Runnable() {
             @Override public void run() {
                 Config.commitPreview(WallpaperActivity.this);
                 try {
@@ -468,13 +582,17 @@ public class WallpaperActivity extends Activity implements Recorder.Listener {
                 }
             }
         });
-        choice("Screensaver touch", "dream", Options.DREAM_NAMES, o.dream, true);
+        TextView note = Ui.text(this, "Applies this look. Pick Motewind there.", 13, Ui.MUTED);
+        note.setGravity(Gravity.CENTER);
+        note.setPadding(dp(20), dp(12), dp(20), 0);
+        panel.addView(note);
     }
 
     private void fullScreen(boolean breathe) {
         immersive = true;
         chrome.setVisibility(View.GONE);
         back.setVisibility(View.GONE);
+        full.setVisibility(View.GONE);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         root.setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
                 | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
@@ -503,11 +621,14 @@ public class WallpaperActivity extends Activity implements Recorder.Listener {
         }
         chrome.setVisibility(View.VISIBLE);
         back.setVisibility(View.VISIBLE);
+        full.setVisibility(View.VISIBLE);
     }
 
     @Override
     public void onBackPressed() {
         if (immersive) leaveFullScreen();
+        else if (recorder != null) recorder.cancel();
+        else if (open == VIDEO && step > READY && last == null) go(step - 1);
         else if (open >= 0) show(-1);
         else super.onBackPressed();
     }
