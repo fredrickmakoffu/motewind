@@ -76,7 +76,7 @@ final class Lake {
 
     void layout() {
         horizon = Math.round(p.rows * (p.cols > p.rows ? .34f : .24f));
-        size = p.unit * (p.screen == 0 ? .155f : p.screen == 1 ? .115f : .1f);
+        size = p.unit * (p.screen == 0 ? .17f : p.screen == 1 ? .125f : .108f);
         int n = p.screen == 0 ? 7 : p.screen == 1 ? 11 : Math.max(11, Math.min(24, Math.round(15f * p.cols / p.rows / 1.78f)));
         slots(n + 2);
         birds.clear(); feathers.clear();
@@ -486,11 +486,12 @@ final class Lake {
                 float r = (168 - 134 * v) * (1 - night) + (30 - 24 * v) * night;
                 float g = (196 - 90 * v) * (1 - night) + (52 - 34 * v) * night;
                 float b = (176 - 76 * v) * (1 - night) + (92 - 54 * v) * night;
-                float w = Pond.sin(x * .09f + 2.2f * Pond.sin(y * .11f + t * .3f)) * Pond.sin(y * (.95f - .5f * v) - t * 1.4f + x * .02f);
-                if (w > .62f) {
-                    float glint = (w - .62f) * (150 - 70 * v);
-                    r += glint; g += glint; b += glint * .9f;
-                }
+                float w1 = Pond.sin(y * .2f + 2.2f * Pond.sin(x * .06f - t * .35f) + t * .1f);
+                float w2 = Pond.sin(y * .12f - x * .035f + 1.6f * Pond.sin(x * .08f + t * .18f) - t * .25f);
+                float w = Math.max(0, 1 - Math.abs(w1 + w2) * 1.8f);
+                w *= w;
+                float glint = w * (54 - 14 * v) * (1 - .55f * night);
+                r += glint * .8f; g += glint; b += glint * .75f;
                 // the hills lie upside down on the far water
                 int up = horizon - y + horizon;
                 int wx = x + Math.round(Pond.sin(y * .9f + t * 1.5f) * (1 + v * 3));
@@ -502,7 +503,7 @@ final class Lake {
                 float dm = Math.abs(x + Pond.sin(y * .7f + t) * 2.5f - mid);
                 if (dm < half && (n + (int) (t * 3) + y) % 4 == 0) { r += 90 - 40 * night; g += 70 - 20 * night; b += 30 + 40 * night; }
                 p.buf[k] = r; p.buf[k + 1] = g; p.buf[k + 2] = b;
-                p.shp[i] = (byte) (w > .62f ? DOT : n % 13 == 0 ? (x % 2 == 0 ? SL : BS) : H);
+                p.shp[i] = (byte) (w > .3f ? (w1 > 0 ? SL : H) : n % 13 == 0 ? (x % 2 == 0 ? SL : BS) : H);
             }
         }
     }
@@ -527,6 +528,7 @@ final class Lake {
 
     private float ox, oy, os, of, oa, pc = 1, ps;
     private boolean mirror;
+    private int mk = DOT;
 
     /** One dot of a bird; u is forward, v is up, both in bird sizes. The body can tip nose-up. */
     private void dab(float u, float v, float radius, float r, float g, float b) {
@@ -541,7 +543,7 @@ final class Lake {
             if (y >= p.rows) return;
             r *= .8f; g *= .75f; b *= .8f;
         }
-        if (rr < .75f) p.put(x, y, r, g, b, oa, DOT);
+        if (rr < .75f) p.put(x, y, r, g, b, oa, mk);
         else disc(x, y, rr, r, g, b, oa);
     }
 
@@ -567,8 +569,12 @@ final class Lake {
         float step = Math.max(.012f, .7f / os);
         for (float v = -rv; v <= rv; v += step) {
             float half = ru * (float) Math.sqrt(Math.max(0, 1 - (v / rv) * (v / rv)));
-            float light = 1 + v / rv * .12f;
-            for (float u = -half; u <= half; u += step) dab(cu + u, cv + v, 0, r * light, g * light, b * light);
+            for (float u = -half; u <= half; u += step) {
+                float nx = u / ru * (of < 0 ? -1 : 1), ny = v / rv;
+                float light = 1 + ny * .16f + nx * .07f;
+                float sheen = Pond.clamp((nx * .45f + ny * .9f - .45f) * 1.7f, 0, 1), belly = Pond.clamp((-ny - .35f) * 1.4f, 0, 1);
+                dab(cu + u, cv + v, 0, mix(r * light, 255, sheen) - 30 * belly, mix(g * light, 204, sheen) - 30 * belly, mix(b * light, 210, sheen) - 10 * belly);
+            }
         }
     }
 
@@ -624,6 +630,12 @@ final class Lake {
         oval(0, .92f, .42f, mix(.21f, .17f, air), pink, pg, pb);
         if (open < .5f) {
             oval(-.1f, .93f, .27f, .11f, pink - 6, pg - 34, pb - 30);          // folded wing
+            for (int row = 0; row < 3; row++) {
+                mk = row == 1 ? BS : SL;
+                for (float u = -.33f + row * .04f; u < .1f - row * .03f; u += Math.max(.07f, 1.3f / os))
+                    dab(u, .87f + row * .055f + (u + .1f) * .12f, 0, 255 - row * 18, 178 - row * 40, 188 - row * 34);
+            }
+            mk = DOT;
             line(-.34f, .88f, -.48f, .84f, .03f, 62, 30, 40);
         }
         // the neck: a high S when up, a hook into the water when feeding, straight out in flight

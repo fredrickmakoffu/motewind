@@ -30,7 +30,7 @@ const Pond = (() => {
       this.t = 0; this.acc = 0; this.night = 0; this.nextDrip = 4; this.key = '';
       this.tr = this.tg = this.tb = 1; this.food = null; this.finger = null;
       this.fish = []; this.queue = [];
-      this.duo = false; this.kind = 0; this.toadChoice = 1; this.lake = null; this.mara = null; this.jelly = null; this.toads = []; this.pads = []; this.act = 0;
+      this.duo = false; this.kind = 0; this.toadChoice = 1; this.lake = null; this.jelly = null; this.toads = []; this.pads = []; this.act = 0;
     }
 
     /** Lays the pond out for a surface in pixels; density is pixels per logical pixel. */
@@ -67,8 +67,7 @@ const Pond = (() => {
         this.flies = [];
         for (let i = 0; i < round(W * R / 1400); i++) this.flies.push({ x: rand(0, W), y: rand(0, R), a: rand(0, 7), s: rand(.6, 1.4) });
         if (this.kind === 2) { this.lake = this.lake || new Lake(this); this.lake.layout(); }
-        else if (this.kind === 4) { this.jelly = this.jelly || new Jelly(this); this.jelly.layout(); }
-        else { this.mara = this.mara || new Mara(this); this.mara.layout(); }
+        else { this.jelly = this.jelly || new Jelly(this); this.jelly.layout(); }
         return;
       }
       // Plants hug the corners and edges so the middle stays open water.
@@ -140,7 +139,6 @@ const Pond = (() => {
     }
     tap(x, y) {
       if (this.kind === 2) { this.splash(x, y, 3.5, 1.4); this.lake.tap(x, y); return; }
-      if (this.kind === 3) { this.splash(x, y, 3.5, 1.4); this.mara.tap(x, y); return; }
       if (this.kind === 4) { this.splash(x, y, 3.5, 1.4); this.jelly.tap(x, y); return; }
       this.splash(x, y, 4.5, 2.2);
       this.later(.28, x, y, 3.5, 1.3); this.later(.6, x, y, 3, .7);
@@ -155,7 +153,7 @@ const Pond = (() => {
       for (const f of this.fish) f.called = false;
       [...this.fish].sort((a, b) => hypot(a.x - x, a.y - y) - hypot(b.x - x, b.y - y)).slice(0, 3).forEach((f) => { f.called = true; });
     }
-    greet() { if (this.cols && this.kind === 4) this.jelly.greet(); else if (this.cols && this.kind === 3) this.mara.greet(); else if (this.cols && this.kind === 2) this.lake.greet(); else if (this.cols) this.splash(this.cols * .5, this.rows * .55, 4.5, 2); }
+    greet() { if (this.cols && this.kind === 4) this.jelly.greet(); else if (this.cols && this.kind === 2) this.lake.greet(); else if (this.cols) this.splash(this.cols * .5, this.rows * .55, 4.5, 2); }
     later(wait, x, y, rad, amp, f) { this.queue.push({ at: this.t + wait, x, y, rad, amp, f }); }
 
     /** hour is local time of day; look is 0 by the clock, 1 warm day, 2 night. */
@@ -172,7 +170,7 @@ const Pond = (() => {
       this.night = look === 1 ? 0 : look === 2 ? 1 : byClock;
       if (this.kind >= 2) {
         if (this.kind === 4) this.jelly.update(dt, look === 1 ? 12.5 : look === 2 ? 23 : hour);
-        else (this.kind === 2 ? this.lake : this.mara).update(dt);
+        else this.lake.update(dt);
         this.pack(); return;
       }
       const g = this.finger;

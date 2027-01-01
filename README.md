@@ -15,8 +15,7 @@ The grain shaders in `app/assets` are shared by both. Run `python3 tools/gen_mur
 ## Looks
 
 Pond (both apps), with Flamingo lake (`Lake.java`, `desktop/web/lake.js`: a soda lake where flamingos wade,
-feed and march; tap once and they shake their wings, tap again and they fly up into the V or off one side) alongside the koi ponds, and Mara crossing (`Mara.java`, `desktop/web/mara.js`:
-wildebeest and zebra swim the river past crocodiles; tap to send a few in, tap a croc to sink it),
+feed and march; tap once and they shake their wings, tap again and they fly up into the V or off one side) alongside the koi ponds,
 and Jellyfish (`Jelly.java`, `desktop/web/jelly.js`, kept alike: glowing jellyfish in near-black
 deep water, drawn on a finer grid with a soft bloom over it; tap one and the others answer with light, hold and
 they swim to your finger): a dot-matrix pond with koi that swim, dive and surface in a trail of bubbles. Tap or click and

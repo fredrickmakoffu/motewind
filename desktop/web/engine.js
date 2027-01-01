@@ -11,7 +11,7 @@ const Options = {
   FEEL: [0, 0.65, 1.0, 1.5], FEEL_NAMES: ['Off', 'Subtle', 'Medium', 'Strong'],
   STYLE_NAMES: ['Dust', 'Ink in water', 'Mural', 'Haze', 'Pond'],
   POND_NAMES: ['Follows the clock', 'Warm day', 'Night'],
-  POND_KIND_NAMES: ['Open pond', 'Yin and yang', 'Flamingo lake', 'Mara crossing', 'Jellyfish'],
+  POND_KIND_NAMES: ['Open pond', 'Yin and yang', 'Flamingo lake', '', 'Jellyfish'],
   TOAD_NAMES: ['None', 'One', 'A few'],
   EDGE: [0, 0.16, 0.26], EDGE_NAMES: ['Off', 'Faint', 'Soft'],
   SHUFFLE_SECONDS: [0, 600, 3600, 86400], SHUFFLE_NAMES: ['Off', 'Every 10 minutes', 'Every hour', 'Every day'],

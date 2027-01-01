@@ -231,6 +231,7 @@ public class SettingsActivity extends Activity {
         line.setPadding(dp(14), dp(2), dp(14), dp(8));
         for (int i = bounds[row]; i < bounds[row + 1]; i++) {
             final int index = i;
+            if (names[i].length() == 0) continue;      // a retired choice keeps its number
             TextView t = text(names[i], 15, Color.WHITE);
             t.setPadding(dp(16), dp(10), dp(16), dp(10));
             t.setMinHeight(dp(44));
@@ -242,7 +243,7 @@ public class SettingsActivity extends Activity {
             t.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     save(key, index);
-                    for (int j = 0; j < pills.length; j++) paintPill(pills[j], j == index);
+                    for (int j = 0; j < pills.length; j++) if (pills[j] != null) paintPill(pills[j], j == index);
                     if (key.equals("style") || key.equals("pondKind")) recreate();      // the shape row depends on the style
                 }
             });

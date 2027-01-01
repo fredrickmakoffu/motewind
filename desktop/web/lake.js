@@ -44,7 +44,7 @@ const Lake = (() => {
     layout() {
       const p = this.p;
       this.horizon = round(p.rows * (p.cols > p.rows ? .34 : .24));
-      this.size = p.unit * [.155, .115, .1][p.screen];
+      this.size = p.unit * [.17, .125, .108][p.screen];
       const n = p.screen === 0 ? 7 : p.screen === 1 ? 11 : max(11, min(24, round(15 * p.cols / p.rows / 1.78)));
       this.slots(n + 2);
       this.birds = []; this.feathers = [];
@@ -382,8 +382,12 @@ const Lake = (() => {
           let r = (168 - 134 * v) * (1 - night) + (30 - 24 * v) * night;
           let g = (196 - 90 * v) * (1 - night) + (52 - 34 * v) * night;
           let b = (176 - 76 * v) * (1 - night) + (92 - 54 * v) * night;
-          const w = sin(x * .09 + 2.2 * sin(y * .11 + t * .3)) * sin(y * (.95 - .5 * v) - t * 1.4 + x * .02);
-          if (w > .62) { const glint = (w - .62) * (150 - 70 * v); r += glint; g += glint; b += glint * .9; }
+          const w1 = sin(y * .2 + 2.2 * sin(x * .06 - t * .35) + t * .1);
+          const w2 = sin(y * .12 - x * .035 + 1.6 * sin(x * .08 + t * .18) - t * .25);
+          let w = max(0, 1 - abs(w1 + w2) * 1.8);
+          w *= w;
+          const glint = w * (54 - 14 * v) * (1 - .55 * night);
+          r += glint * .8; g += glint; b += glint * .75;
           // the hills lie upside down on the far water
           const up = horizon - y + horizon, wx = x + round(sin(y * .9 + t * 1.5) * (1 + v * 3));
           const h = this.ridgeHeight(wx, .42, .019, 1.7);
@@ -394,7 +398,7 @@ const Lake = (() => {
           const dm = abs(x + sin(y * .7 + t) * 2.5 - mid);
           if (dm < half && (n + (t * 3 | 0) + y) % 4 === 0) { r += 90 - 40 * night; g += 70 - 20 * night; b += 30 + 40 * night; }
           buf[k] = r; buf[k + 1] = g; buf[k + 2] = b;
-          shp[i] = w > .62 ? DOT : n % 13 === 0 ? (x % 2 === 0 ? SL : BS) : H;
+          shp[i] = w > .3 ? (w1 > 0 ? SL : H) : n % 13 === 0 ? (x % 2 === 0 ? SL : BS) : H;
         }
       }
     }
@@ -429,7 +433,7 @@ const Lake = (() => {
         x += sin(y * 1.1 + this.p.t * 2.2) * .9;
         r *= .8; g *= .75; b *= .8;
       }
-      if (rr < .75) this.p.put(x, y, r, g, b, this.oa, DOT);
+      if (rr < .75) this.p.put(x, y, r, g, b, this.oa, this.mk || DOT);
       else this.disc(x, y, rr, r, g, b, this.oa);
     }
     disc(cx, cy, rad, r, g, b, a) {
@@ -452,7 +456,12 @@ const Lake = (() => {
       const step = max(.012, .7 / this.os);
       for (let v = -rv; v <= rv; v += step) {
         const half = ru * sqrt(max(0, 1 - (v / rv) * (v / rv))), light = 1 + v / rv * .12;
-        for (let u = -half; u <= half; u += step) this.dab(cu + u, cv + v, 0, r * light, g * light, b * light);
+        for (let u = -half; u <= half; u += step) {
+          const nx = u / ru * (this.of < 0 ? -1 : 1), ny = v / rv;
+          const l = light + ny * .04 + nx * .07;
+          const sheen = clamp((nx * .45 + ny * .9 - .45) * 1.7, 0, 1), belly = clamp((-ny - .35) * 1.4, 0, 1);
+          this.dab(cu + u, cv + v, 0, mix(r * l, 255, sheen) - 30 * belly, mix(g * l, 204, sheen) - 30 * belly, mix(b * l, 210, sheen) - 10 * belly);
+        }
       }
     }
 
@@ -500,6 +509,13 @@ const Lake = (() => {
       this.oval(0, .92, .42, mix(.21, .17, air), pink, pg, pb);
       if (open < .5) {
         this.oval(-.1, .93, .27, .11, pink - 6, pg - 34, pb - 30);   // folded wing
+        for (let row = 0; row < 3; row++) {
+          this.mk = row === 1 ? BS : SL;
+          for (let u = -.33 + row * .04; u < .1 - row * .03; u += max(.07, 1.3 / this.os)) {
+            this.dab(u, .87 + row * .055 + (u + .1) * .12, 0, 255 - row * 18, 178 - row * 40, 188 - row * 34);
+          }
+        }
+        this.mk = DOT;
         this.line(-.34, .88, -.48, .84, .03, 62, 30, 40);
       }
       // the neck: a high S when up, a hook into the water when feeding, straight out in flight

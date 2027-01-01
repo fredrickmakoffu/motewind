@@ -25,6 +25,7 @@
   for (const [k, v] of params) if (k in o && !isNaN(+v)) o[k] = +v;
   const shared = params.get('settings');
   if (shared) { try { Object.assign(o, cleanOptions(JSON.parse(shared))); } catch (e) { /* ignore bad url */ } }
+  if (o.pondKind === 3) o.pondKind = 2;   // the removed crossing
   const save = () => {
     try { localStorage.setItem(KEY, JSON.stringify(o)); } catch (e) { /* ignore */ }
     try {
@@ -108,7 +109,7 @@
   function select(label, key, names, groups) {
     const row = document.createElement('label'); row.className = 'row';
     const s = document.createElement('select');
-    const add = (parent, from, to) => { for (let i = from; i < to; i++) { const op = document.createElement('option'); op.value = i; op.textContent = names[i]; parent.appendChild(op); } };
+    const add = (parent, from, to) => { for (let i = from; i < to; i++) { if (!names[i]) continue; const op = document.createElement('option'); op.value = i; op.textContent = names[i]; parent.appendChild(op); } };
     if (groups) groups.forEach(([name, a, b]) => { const g = document.createElement('optgroup'); g.label = name; add(g, a, b); s.appendChild(g); });
     else add(s, 0, names.length);
     s.value = o[key];
