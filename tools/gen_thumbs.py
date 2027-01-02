@@ -4,7 +4,7 @@
 
 Grain looks are drawn with the app's own shaders and Scene.java (render.py) at full phone size, so a picture
 matches the wallpaper. The living scenes are painted on the CPU in Java, so theirs come from the desktop
-port. Needs moderngl, Pillow, Playwright and ffmpeg. "gen_thumbs.py 0 2" renders every second look,
+port (all but the duck swamp, see render_pond.py). Needs moderngl, Pillow, Playwright and ffmpeg. "gen_thumbs.py 0 2" renders every second look,
 starting at the first, so two can run side by side."""
 import pathlib, io, sys, http.server, threading, functools, subprocess
 from PIL import Image
@@ -13,6 +13,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = ROOT / 'app' / 'res' / 'drawable-nodpi'
 sys.path.insert(0, str(ROOT / 'tools'))
 from render import Sim
+import render_pond
 from playwright.sync_api import sync_playwright
 
 PHONE, CARD = (1080, 2340), (360, 780)
@@ -84,6 +85,18 @@ GRAIN = [(f'look_shape_{i}', dict(style=0, shape=i)) for i in range(7)] + [('loo
     + [(f'look_haze_{i}', dict(style=3, haze=i)) for i in range(6)]
 SCENES = [('look_pond', 0), ('look_yinyang', 1), ('look_lake', 2), ('look_jelly', 4)]
 
+
+
+def ducks():
+    """The duck swamp has no desktop version yet, so it is drawn by the app's own painter."""
+    got = list(render_pond.frames(seconds=3 + (LENGTH + FADE) / FPS, fps=FPS))
+    save([f.resize(CARD, Image.LANCZOS) for f in got[3 * FPS:][:LENGTH + FADE]], 'look_ducks')
+
+
+if sys.argv[1:] == ['ducks']:
+    ducks()
+    sys.exit()
+
 start, every = (int(v) for v in sys.argv[1:3]) if len(sys.argv) > 2 else (0, 1)
 for name, opts in GRAIN[start::every]:
     grain(name, **opts)
@@ -95,3 +108,5 @@ with sync_playwright() as p:
     for name, kind in SCENES[start::every]:
         scene(browser, server.server_port, name, kind)
     browser.close()
+if start == 0:
+    ducks()

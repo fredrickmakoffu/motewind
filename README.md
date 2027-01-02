@@ -25,6 +25,10 @@ spot, black with a white spot) that circle each other in open water among drifti
 The yin and yang pair also touch noses and follow one another when they wander apart. It is painted on the CPU in `Pond.java` and its port
 `desktop/web/pond.js`; `app/assets/pond.frag` draws the marks.
 
+Duck swamp (Android only, `Swamp.java`): a mother duck and five ducklings under trees, seen from a slight height.
+Tap the water and a duckling comes to look at you, hold for crumbs, drag to scatter them, tap a hyacinth to spin it.
+At night they sleep. `tools/render_pond.py` draws it off the phone.
+
 Dust (seven shapes), Ink in water, Haze (soft fields of colour under film grain: Moss, Ember, Lagoon, Dusk, Ochre, Ash), and Mural: Fire, Tide, Canopy, Dusk, Bloom, Glacier, Orrery, Maasai beadwork, Baobab,
 Lotus, Ink circle and Folding fan. Any colour with any look, plus time-of-day colour, edge light, and touch or pointer
 physics: move to part the dust, hold to gather it. Haze is painted in one full-screen shader pass in `glow.frag`, not

@@ -38,7 +38,7 @@ final class Looks {
 
     static {
         // Listed in the order the gallery shows its shelves.
-        String[] ponds = {"look_pond", "look_yinyang", "look_lake", null, "look_jelly"};
+        String[] ponds = {"look_pond", "look_yinyang", "look_lake", null, "look_jelly", "look_ducks"};
         for (int i = 0; i < ponds.length; i++) {
             if (ponds[i] != null) ALL.add(new Look("Living scenes", Options.POND_KIND_NAMES[i], ponds[i], 4, i));
         }
