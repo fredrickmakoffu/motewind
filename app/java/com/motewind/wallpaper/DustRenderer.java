@@ -175,7 +175,7 @@ final class DustRenderer {
             GLES30.glUniform1f(glowBack, s.back);
             GLES30.glUniform1f(glowBackAmt, s.backAmt);
             GLES30.glUniform1f(hazeLoc, 0f);
-            GLES30.glUniform1f(glowScene, s.backdrop());
+            GLES30.glUniform1f(glowScene, s.backdrop());    // uPhase, set above, moves the fan's shadow
             GLES30.glUniform2fv(glowRef, 1, s.ref, 0);
             GLES30.glUniform1f(glowScatter, s.scatter);
             GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3);

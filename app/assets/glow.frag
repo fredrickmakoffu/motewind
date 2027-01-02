@@ -201,6 +201,12 @@ vec3 fanLight(vec2 frag){
   vec2 d = (p - (pivot - vec2(0.0, R*0.45)))/R;
   vec3 col = mix(uPal[3]*0.20, mix(uPal[3], uPal[0], 0.52), exp(-dot(d*vec2(0.62, 0.52), d*vec2(0.62, 0.52))*1.5));
   vec2 s = p - pivot - vec2(14.0, 30.0);
+  // The shadow follows the fanning: the same wrist as particles.vert, taken at the middle of the leaf.
+  float t = fract(uPhase*2.0)/0.44 - 0.07;
+  float w = t > 0.0 && t < 1.0 ? sin(6.2831853*3.0*t + 0.35*sin(6.2831853*3.0*t))*smoothstep(0.0, 0.22, t)*(1.0 - smoothstep(0.62, 1.0, t)) : 0.0;
+  float a = 0.42*w;
+  float near = 2.6/(2.6 + s.y/R*sin(a));
+  s = vec2(s.x, s.y/cos(a))/near;
   float r = length(s)/R, th = atan(s.x, -s.y);
   float inside = (1.0 - smoothstep(1.35, 1.52, abs(th)))*(1.0 - smoothstep(0.96, 1.06, r));
   col *= 1.0 - 0.42*inside*smoothstep(0.0, 0.35, r);

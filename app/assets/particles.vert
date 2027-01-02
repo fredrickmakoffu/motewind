@@ -176,7 +176,16 @@ void baobab(uint id, float q, float h1, float h2, float h3, float h5, float h6, 
 // ARC2[2].w = 2. Angles are measured from straight up, radii as a share of the fan's length.
 const float FAN_A = 1.40;           // half the opening
 const float PLEATS = 24.0;
-const float STROKE = 0.36;          // share of each 7.5 seconds spent fanning: two soft strokes
+const float STROKE = 0.44;          // share of each 7.5 seconds spent fanning: three strokes
+const float STROKES = 3.0;
+
+// Where the wrist is at time t (0..1 through a burst of fanning). Positive tips the top towards the viewer;
+// the stroke that way is a little quicker than the way back, and the burst eases in and dies away.
+float wrist(float t){
+  if (t <= 0.0 || t >= 1.0) return 0.0;
+  float a = TAU*STROKES*t;
+  return sin(a + 0.35*sin(a))*smoothstep(0.0, 0.22, t)*(1.0 - smoothstep(0.62, 1.0, t));
+}
 const vec3 PEONY[9] = vec3[9](vec3(-0.80, 0.800, 66.0), vec3(-0.99, 0.735, 44.0), vec3(-0.62, 0.875, 36.0),
     vec3(-0.10, 0.815, 58.0), vec3(0.17, 0.865, 52.0), vec3(0.98, 0.815, 34.0), vec3(1.10, 0.715, 34.0),
     vec3(1.20, 0.840, 26.0), vec3(-1.25, 0.700, 22.0));
@@ -284,7 +293,9 @@ void fan(float q, float h1, float h2, float h3, float h5, float h6, float h7, fl
     col = mix(uPal[3]*1.5, uPal[3]*0.5, smoothstep(0.2, 1.0, rr));
     if (length(p + vec2(0.012*R)) < 0.014*R) col = uPal[0];
   } else if (q < 0.990) {                           // what each stroke lifts off the top edge
-    float age = fract(uPhase*2.0 - h2*STROKE);      // in strokes-apart, about 7.5 seconds
+    // Each grain leaves on one of the three strokes. Age is counted in bursts, about 7.5 seconds apart.
+    float born = (floor(h2*STROKES) + 0.18 + 0.30*fract(h2*STROKES))/STROKES*STROKE;
+    float age = fract(uPhase*2.0 - born);
     float k = age/0.60;
     float th = (h1*2.0 - 1.0)*1.20;
     float go = 1.0 - (1.0 - min(k, 1.0))*(1.0 - min(k, 1.0));
@@ -293,6 +304,7 @@ void fan(float q, float h1, float h2, float h3, float h5, float h6, float h7, fl
     col = h6 < 0.45 ? uPal[1] : (h6 < 0.85 ? uPal[0] : uPal[5]);
     size = h7 > 0.92 ? 7.0 + 3.0*h8 : 2.4 + 3.6*h7*h7*h7;     // mostly specks, a few petals
     alpha = k < 1.0 ? 0.85*smoothstep(0.0, 0.12, k)*(1.0 - smoothstep(0.35, 1.0, k))*(0.35 + 0.65*h3) : 0.0;
+    size *= 1.0 + 0.7*go*h8;                        // some drift out towards you
     soft = 0.35; light = 1.0;
   } else {                                          // a few petals drifting down
     float fall = fract(h2 + uPhase);
@@ -300,13 +312,19 @@ void fan(float q, float h1, float h2, float h3, float h5, float h6, float h7, fl
     col = mix(uPal[1], uPal[0], h6);
     size = 3.0 + 3.0*h6*h6; alpha = 0.55*sin(3.14159*fall)*h3; soft = 0.5;
   }
-  // The fan itself rocks a few degrees while it strokes, then lies still.
+  // Fanning: the fan swings about a level line through the rivet, towards the viewer and away, in depth.
+  // The left side goes first and the right follows, and the far edge trails the wrist, so the leaf bends
+  // against the air and then whips through.
   if (q < 0.974) {
-    float t = fract(uPhase*2.0)/STROKE;
-    if (t < 1.0) {
-      float a = 0.050*sin(t*2.0*TAU)*sin(3.14159*t);
-      p = vec2(cos(a)*p.x - sin(a)*p.y, sin(a)*p.x + cos(a)*p.y);
-    }
+    float reach = clamp(length(p)/R, 0.0, 1.0);
+    float across = clamp(p.x/R, -1.0, 1.0)*0.5 + 0.5;
+    float t = fract(uPhase*2.0)/STROKE - 0.055*across - 0.085*reach*reach;
+    float a = 0.42*wrist(t) + 0.055*reach*reach*(wrist(t) - wrist(t - 0.07));
+    float z = -p.y*sin(a);                          // how far this point has come towards the viewer
+    float near = 2.6*R/(2.6*R - z);                 // nearer is larger
+    p = vec2(p.x, p.y*cos(a))*near;
+    size *= near;
+    col *= 1.0 - 0.38*sin(a)*reach;                 // tipped away it catches the light, towards you it shades
   }
   pos = pivot + p;
 }
