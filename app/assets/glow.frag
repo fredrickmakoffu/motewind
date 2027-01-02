@@ -192,7 +192,7 @@ vec3 sunset(vec2 frag){
   col += (hash(frag) - 0.5)*0.035;
   return max(col, vec3(0.0))*(1.0 - smoothstep(0.0, 1.0, uScatter));
 }
-// A warm, dim room for the fan, with its soft shadow. Same pivot and length as particles.vert.
+// A dark room for the fan, with its soft shadow. Same pivot and length as particles.vert.
 vec3 fanLight(vec2 frag){
   float sc = max(uRes.x/uRef.x, uRes.y/uRef.y);
   vec2 p = (vec2(frag.x, uRes.y - frag.y) - uRes*0.5)/sc + uRef*0.5;
@@ -200,7 +200,8 @@ vec3 fanLight(vec2 frag){
   float R = wide ? uRef.y*0.70 : uRef.x*0.500;
   vec2 pivot = vec2(uRef.x*0.5, uRef.y*(wide ? 0.80 : 0.64));
   vec2 d = (p - (pivot - vec2(0.0, R*0.45)))/R;
-  vec3 col = mix(uPal[3]*0.20, mix(uPal[3], uPal[0], 0.52), exp(-dot(d*vec2(0.62, 0.52), d*vec2(0.62, 0.52))*1.5));
+  // The same near-black ground as the other murals, warmed just enough behind the fan to show its black paper.
+  vec3 col = mix(vec3(0.010, 0.008, 0.012), uPal[3]*0.55 + uPal[1]*0.05, exp(-dot(d*vec2(0.85, 1.05), d*vec2(0.85, 1.05))*1.3));
   vec2 s = p - pivot - vec2(14.0, 30.0);
   // The shadow follows the fanning: the same wrist as particles.vert, taken at the middle of the leaf.
   float t = fract(uFan)*30.0/3.3 - 0.07;

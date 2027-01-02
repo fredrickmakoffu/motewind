@@ -224,14 +224,14 @@ vec2 swing(vec2 p, float R, float secs, out float near, out float tip){
   return vec2(p.x, p.y*cos(a))*near;
 }
 
-void fan(uint id_, float q, float h1, float h2, float h3, float h5, float h6, float h7, float h8,
+void fan(uint id_, float q, float h1, float h2, float h3, float h4, float h5, float h6, float h7, float h8,
          out vec2 pos, out vec3 col, out float light, out float size, out float alpha, out float soft){
   bool wide = uRef.x > uRef.y;
   float R = wide ? uRef.y*0.70 : uRef.x*0.500;
   vec2 pivot = vec2(uRef.x*0.5, uRef.y*(wide ? 0.80 : 0.64));
   light = 0.80; alpha = 0.97; soft = 0.12; size = 3.5 + 1.2*h7;
   vec2 p;
-  if (q < 0.58) {                                   // the painted leaf
+  if (q < 0.52) {                                   // the painted leaf
     float th = (h1*2.0 - 1.0)*FAN_A;
     float seg = (th + FAN_A)/(2.0*FAN_A)*PLEATS;
     float fold = abs(fract(seg) - 0.5)*2.0;         // 0 mid-panel, 1 at a crease
@@ -268,8 +268,8 @@ void fan(uint id_, float q, float h1, float h2, float h3, float h5, float h6, fl
         col = mix(uPal[0], k < spray*0.4 ? uPal[5] : uPal[1], k < spray*0.6 ? 0.55 : 0.0)*0.95;
     }
     col *= shade;
-    if (r > r1 - 0.012) col = mix(col, uPal[0], 0.18);
-  } else if (q < 0.87) {                            // carved ribs
+    if (r > r1 - 0.012) col = mix(col, uPal[0], 0.38);   // a pale edge, so black paper reads on black
+  } else if (q < 0.78) {                            // carved ribs
     float i = floor(h1*PLEATS);
     float th = ((i + 0.5)/PLEATS*2.0 - 1.0)*FAN_A;
     float r = mix(0.04, 0.61, h2);
@@ -292,7 +292,7 @@ void fan(uint id_, float q, float h1, float h2, float h3, float h5, float h6, fl
       vec3 bc;
       if (blossom(d, s, a, bc)) col = mix(bc, uPal[0], 0.45);
     }
-  } else if (q < 0.93) {                           // the two thick guard sticks
+  } else if (q < 0.835) {                           // the two thick guard sticks
     float side = h1 < 0.72 ? 1.0 : -1.0;
     float th = side*(FAN_A + 0.028);
     float r = mix(0.02, 1.0, h2);
@@ -302,12 +302,12 @@ void fan(uint id_, float q, float h1, float h2, float h3, float h5, float h6, fl
     float k = floor(r*13.0);
     vec3 bc;
     if (r > 0.30 && blossom(p - polar(th, (k + 0.5)/13.0*R), (9.0 + 6.0*vnoise(vec2(k, 2.0)))*R/540.0, k, bc)) col = mix(bc, uPal[0], 0.4);
-  } else if (q < 0.942) {                           // rivet
+  } else if (q < 0.847) {                           // rivet
     float an = TAU*h3, rr = sqrt(h1);
     p = vec2(cos(an), sin(an))*rr*0.062*R;
     col = mix(uPal[3]*1.5, uPal[3]*0.5, smoothstep(0.2, 1.0, rr));
     if (length(p + vec2(0.012*R)) < 0.014*R) col = uPal[0];
-  } else {
+  } else if (q < 0.912) {
     // Dust that has settled on the fan. A stroke throws it off, then it is on its own: thrown from where
     // it lay, slowed by the air, pulled down, and left wherever it comes to rest, on the fan or below it.
     // Closed form, so it needs no stored state. Fresh dust gathers on the leaf during the long rest.
@@ -349,6 +349,17 @@ void fan(uint id_, float q, float h1, float h2, float h3, float h5, float h6, fl
       float run = (1.0 - exp(-c*t))/c;
       p = vec2(from.x + v.x*run + sin(t*(2.0 + 2.0*h6) + h5*TAU)*14.0*min(t, 1.0), from.y + vt*t + (v.y - vt)*run);
       there = 1.0 - smoothstep(fresh - 3.0, fresh, age);
+      if (rnd(id_, 77u) < 0.36) {
+        float e1 = rnd(id_, 78u), e2 = rnd(id_, 79u);
+        float sx = rnd(id_, 80u) < 0.85 ? sign(from.x + 0.001) : -sign(from.x + 0.001);
+        vec2 edge = rnd(id_, 81u) < 0.72
+            ? vec2(sx*(uRef.x*0.5 - 8.0 - 150.0*e1*e1), mix(-0.60, 0.28, e2)*uRef.y)      // the two sides
+            : vec2((e2*2.0 - 1.0)*uRef.x*0.5, -pivot.y + 20.0 + 230.0*e1*e1);            // the top
+        float gone = 1.0 - exp(-age*(0.45 + 0.75*h3));                                  // quick off the leaf, then slowing
+        vec2 bow = vec2(sx*110.0*h5, -150.0*h7)*sin(3.14159*gone);
+        vec2 bob = vec2(sin(age*(0.7 + h6) + h5*TAU), cos(age*(0.5 + h5) + h6*TAU))*18.0*min(age*0.3, 1.0);
+        p = mix(from, edge, gone) + bow + bob;
+      }
     }
     col = mix(uPal[0], vec3(0.80, 0.64, 0.52), 0.35 + 0.65*h6);
     size = (1.7 + 2.0*h3*h3)*near;
@@ -356,8 +367,41 @@ void fan(uint id_, float q, float h1, float h2, float h3, float h5, float h6, fl
     // Barely there while it lies on the leaf; it shows once it is in the air.
     float aloft = age < 0.0 || age > fresh ? 0.0 : smoothstep(0.0, 0.35, age);
     alpha = mix(0.20, 0.68, aloft)*there; soft = 0.28;
+  } else if (q < 0.945) {                           // glossy beads hanging in the room, as in the other murals
+    float xo = (q - 0.912)/0.033; int o = 0;
+    while (o < 7 && xo > ORS[o]) o++;
+    vec4 O = ORB[o];
+    float rad = O.z*min(uRef.x, uRef.y)/1080.0;
+    float rho = sqrt(h1), an = TAU*h2;
+    vec2 dd = vec2(cos(an), sin(an))*rho;
+    p = O.xy*uRef + 22.0*vec2(sin(TAU*uPhase + float(o)), cos(TAU*uPhase + float(o)*1.7)) + dd*rad - pivot;
+    vec3 n = vec3(dd, sqrt(max(1.0 - rho*rho, 0.0)));
+    float l = clamp(dot(n, normalize(vec3(-0.5, -0.6, 0.62))), 0.0, 1.0);
+    col = uPal[int(O.w + 0.5)];
+    light = 0.22 + 1.05*l*l;
+    size = 2.0 + 1.0*h6; alpha = 0.97; soft = 0.2;
+  } else if (q < 0.960) {                           // thin orbit lines with a light running along each
+    int a = min(int((q - 0.945)/0.015*5.0), 4);
+    vec4 E = ARC1[a], F = ARC2[a];
+    float k = min(uRef.x, uRef.y)/1080.0;
+    float th = F.z + F.y*h1;
+    vec2 e = vec2(cos(th)*E.z, sin(th)*E.w)*k;
+    p = E.xy*uRef + mat2(cos(F.x), sin(F.x), -sin(F.x), cos(F.x))*e + (vec2(h5, h6) - 0.5)*2.0 - pivot;
+    float dth = th - (F.z + F.y*fract(uPhase + float(a)*0.21));
+    float bead = exp(-dth*dth/0.004);
+    col = uPal[5];
+    light = 0.30 + 1.5*bead;
+    size = 1.5 + 2.5*bead; alpha = 0.45 + 0.5*bead; soft = 0.5;
+  } else {                                          // dust adrift in the whole room, twinkling
+    float tw = 0.5 + 0.5*sin(TAU*(floor(1.0 + h7*2.0)*uPhase + h8));
+    float ang = TAU*(floor(1.0 + h5*2.0)*uPhase + h6);
+    p = vec2(h1, h3)*uRef + vec2(cos(ang), sin(ang))*(8.0 + 22.0*h5) - pivot;
+    float c = rnd(id_, 82u);
+    col = c < 0.4 ? uPal[0] : (c < 0.65 ? uPal[1] : (c < 0.85 ? uPal[5] : vec3(0.95, 0.70, 0.40)));
+    light = 0.30 + 0.9*tw*h2;
+    size = 1.5 + 2.2*h4*h4; alpha = 0.8; soft = 0.3;
   }
-  if (q < 0.942) {
+  if (q < 0.847) {
     float near, tip;
     p = swing(p, R, fract(uFan)*ROUND, near, tip);
     size *= near;
@@ -451,7 +495,7 @@ void main(){
 
   vec3 mCol = vec3(0.0); float mLight = 1.0, mSize = 2.0, mAlpha = 1.0, mSoft = 0.15; bool mAdd = false;
   if (uStyle == 2 && ARC2[2].w > 1.5) {
-    fan(id, q, h1, h2, h3, h5, h6, h7, h8, pos, mCol, mLight, mSize, mAlpha, mSoft);
+    fan(id, q, h1, h2, h3, h4, h5, h6, h7, h8, pos, mCol, mLight, mSize, mAlpha, mSoft);
   } else if (uStyle == 2 && ARC2[2].w > 0.5) {
     baobab(id, q, h1, h2, h3, h5, h6, h7, h8, pos, mCol, mLight, mSize, mAlpha, mSoft);
   } else if (uStyle == 2) {
