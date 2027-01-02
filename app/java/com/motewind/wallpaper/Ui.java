@@ -101,8 +101,8 @@ final class Ui {
         Context c = into.getContext();
         TextView t = text(c, s, 17, Color.BLACK);
         t.setGravity(Gravity.CENTER);
-        t.setMinHeight(dp(c, 52));
-        t.setBackground(round(c, ACCENT, 26));
+        t.setMinHeight(dp(c, 48));
+        t.setBackground(round(c, ACCENT, 24));
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
         p.setMargins(dp(c, 16), dp(c, 8), dp(c, 16), 0);
         t.setOnClickListener(new View.OnClickListener() {

@@ -121,12 +121,7 @@ public class WallpaperActivity extends Activity implements Recorder.Listener {
 
         chrome = new LinearLayout(this);
         chrome.setOrientation(LinearLayout.VERTICAL);
-        GradientDrawable bg = Ui.round(this, 0xF2101012, 0);
-        float r = dp(28);
-        bg.setCornerRadii(new float[] {r, r, r, r, 0, 0, 0, 0});
-        chrome.setBackground(bg);
-        chrome.setPadding(0, dp(16), 0, dp(28));
-        chrome.setClickable(true);
+        chrome.setPadding(0, 0, 0, dp(18));     // no backing until a panel opens
 
         final int screen = getResources().getDisplayMetrics().heightPixels;
         sheet = new ScrollView(this) {
@@ -144,19 +139,19 @@ public class WallpaperActivity extends Activity implements Recorder.Listener {
         chrome.addView(sheet);
 
         bottom = new LinearLayout(this);
-        bottom.setPadding(dp(12), 0, dp(12), dp(8));
+        bottom.setPadding(dp(12), 0, dp(12), dp(4));
         for (int i = 0; i < TABS.length; i++) {
             final int which = i;
             TextView t = Ui.text(this, TABS[i], 14, Color.WHITE);
             t.setGravity(Gravity.CENTER);
-            t.setMinHeight(dp(56));
+            t.setMinHeight(dp(46));
             t.setMaxLines(1);           // setSingleLine would cancel the minimum height
-            Ui.paint(t, false);
+            t.setBackground(Ui.round(this, 0xB0000000, 23));     // reads over any wallpaper
             t.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { show(which); }
             });
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2, 1f);
-            p.setMargins(dp(3), 0, dp(3), 0);
+            p.setMargins(dp(4), 0, dp(4), 0);
             bottom.addView(t, p);
         }
         chrome.addView(bottom);
@@ -170,9 +165,9 @@ public class WallpaperActivity extends Activity implements Recorder.Listener {
     /** A button that floats over the wallpaper. */
     private TextView pill(String name, final Runnable tap) {
         TextView t = Ui.text(this, name, 14, Color.WHITE);
-        t.setBackground(Ui.round(this, 0xB0000000, 24));
+        t.setBackground(Ui.round(this, 0xB0000000, 20));
         t.setGravity(Gravity.CENTER);
-        t.setMinHeight(dp(48));
+        t.setMinHeight(dp(40));
         t.setMaxLines(1);
         t.setPadding(dp(14), 0, dp(14), 0);
         t.setOnClickListener(new View.OnClickListener() {
@@ -194,6 +189,17 @@ public class WallpaperActivity extends Activity implements Recorder.Listener {
         step = READY;
         sheet.setVisibility(which < 0 ? View.GONE : View.VISIBLE);
         bottom.setVisibility(which < 0 ? View.VISIBLE : View.GONE);
+        if (which < 0) {
+            chrome.setBackground(null);
+            chrome.setPadding(0, 0, 0, dp(18));
+        } else {
+            GradientDrawable bg = Ui.round(this, 0xF2101012, 0);
+            float r = dp(28);
+            bg.setCornerRadii(new float[] {r, r, r, r, 0, 0, 0, 0});
+            chrome.setBackground(bg);
+            chrome.setPadding(0, dp(14), 0, dp(18));
+        }
+        chrome.setClickable(which >= 0);     // with no panel, touches between buttons reach the wallpaper
         // One main button at a time: the other panels bring their own.
         apply.setVisibility(which < 0 || which == ADJUST ? View.VISIBLE : View.GONE);
         build();
