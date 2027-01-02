@@ -78,16 +78,6 @@ const vec2 LIMB_S[7] = vec2[7](vec2(-98,-596), vec2(-76,-626), vec2(-40,-646), v
 const vec2 LIMB_C[7] = vec2[7](vec2(-246,-718), vec2(-168,-861), vec2(-49,-913), vec2(0,-952), vec2(134,-895), vec2(231,-812), vec2(298,-695));
 const vec2 LIMB_E[7] = vec2[7](vec2(-462,-905), vec2(-336,-1121), vec2(-152,-1243), vec2(67,-1285), vec2(260,-1204), vec2(402,-1056), vec2(478,-858));
 
-// The wind comes from the left: the crown leans with each gust and the twigs flutter. It depends only on
-// where a point is, so a branch and its parent move together. Three gusts per loop, about five seconds each.
-vec2 wind(vec2 p){
-  float far = clamp(length((p - vec2(0.0, -640.0))*vec2(0.85, 1.0))/820.0, 0.0, 1.0);
-  float bend = pow(far, 1.6);
-  float gust = 0.40 + 0.60*sin(TAU*3.0*uPhase - p.x*0.0042 + p.y*0.0015);
-  float flutter = sin(TAU*8.0*uPhase - p.x*0.021 + p.y*0.014);
-  return p + bend*vec2(40.0*gust + 7.0*flutter, 11.0*sin(TAU*3.0*uPhase - p.x*0.0055 - 1.3) + 4.0*flutter);
-}
-
 vec2 quad(vec2 a, vec2 b, vec2 c, float t){ float m = 1.0 - t; return m*m*a + 2.0*m*t*b + t*t*c; }
 
 // One step out along the tree: replace the branch (a, b, c) with one of its children.
@@ -114,7 +104,6 @@ void baobab(uint id, float q, float h1, float h2, float h3, float h5, float h6, 
   vec3 dark = uPal[4], rim = uPal[2];
   light = 1.0; alpha = 0.97; soft = 0.15;
   vec2 p;
-  float lean = 0.5 + 0.5*sin(TAU*3.0*uPhase);             // the grass bows with the same gusts
   if (q < 0.34) {                                   // trunk
     float t = h1;
     float w = 134.0 + 92.0*exp(-t*10.0) + 15.0*sin(t*5.2 + 0.6) + 14.0*smoothstep(0.80, 1.0, t);
@@ -147,13 +136,12 @@ void baobab(uint id, float q, float h1, float h2, float h3, float h5, float h6, 
       p = c + vec2(cos(TAU*h5), sin(TAU*h5)*0.7)*sqrt(h6)*17.0;
       size = 2.6 + 2.2*h8; alpha = 0.85;
     }
-    p = wind(p);
   } else if (q < 0.965) {                           // grass, bushes and far-off trees
     if (h2 < 0.55) {
       float x = (h1 - 0.5)*uRef.x/u;
       float depth = pow(h5, 1.6)*250.0;
       float tall = (7.0 + 24.0*rnd(uint(int(h1*260.0)), 51u))*(1.0 + depth/300.0);
-      p = vec2(x + h3*h3*tall*0.35*(h6 - 0.5) + lean*h3*h3*9.0, depth + 10.0 - h3*tall);
+      p = vec2(x + h3*h3*tall*0.35*(h6 - 0.5), depth + 10.0 - h3*tall);
       col = dark*0.8; size = 2.8;
     } else {
       int n = int(min((h2 - 0.55)/0.45*7.0, 6.0));
@@ -171,7 +159,6 @@ void baobab(uint id, float q, float h1, float h2, float h3, float h5, float h6, 
         float an = TAU*h3, rr = sqrt(h1);
         p = vec2(x + (cx + cos(an)*rr*20.0)*s, (cy + sin(an)*rr*(bush ? 14.0 : 11.0))*s + 8.0);
       }
-      p.x += lean*6.0*s*clamp((8.0 - p.y)/70.0, 0.0, 1.0);
       col = dark; size = 2.9;
     }
   } else {                                          // sparks of warm dust rising
