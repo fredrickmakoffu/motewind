@@ -59,10 +59,10 @@ class Sim:
             _tex[grid].use(0); gprog['uFlow'].value = 0
             gvao.render(moderngl.TRIANGLES, vertices=3)
             return f.read(components=3)
-        sunset = self.u['uStyle'][0] == 2 and self.u['ARC2'][11] > 0.5
-        if self.u['uAmount'][0] > 0 or self.u['uBack'][0] > 0 or sunset:
-            gprog['uScene'].value = float(sunset)
-            if sunset:
+        painted = round(self.u['ARC2'][11]) if self.u['uStyle'][0] == 2 else 0
+        if self.u['uAmount'][0] > 0 or self.u['uBack'][0] > 0 or painted:
+            gprog['uScene'].value = float(painted)
+            if painted:
                 gprog['uRef'].value = tuple(self.u['uRef']); gprog['uScatter'].value = self.u['uScatter'][0]
             gprog['uRes'].value = self.size
             gprog['uPal'].write(struct.pack('18f', *self.u['uPal'])); gprog['uPhase'].value = self.u['uPhase'][0]

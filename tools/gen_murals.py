@@ -1,7 +1,7 @@
 import random, math, pathlib
 def hexc(h): return [int(h[i:i+2],16)/255 for i in (1,3,5)]
 NB = 9
-TREES = {'Baobab'}
+PAINTED = {'Baobab': 1.0, 'Folding fan': 2.0}     # drawn by their own code in particles.vert
 C = []
 def enc(c1, c2=0, seg=0, mode=0): return c1 + 8*c2 + 64*seg + 4096*mode
 def comp(name, pal, bodies, seed, orbR=(22,56), orbs=None, first=0, ob=0.0):
@@ -123,7 +123,7 @@ def rib(phi, w, f, col, share, L=1500.0):
     return (p, b, c, d, 0, 0, -f, w, col, share)
 fan = [rib(phi, 12, 19.6, (0 if i%2==0 else 2), .12) for i,phi in enumerate([-54,-36,-18,0,18,36,54])]
 fan += [rib(-66, 16, 1.0, 4, .08), rib(66, 16, 1.0, 4, .08)]
-comp('Folding fan', ['#F2EBD1','#D91F17','#EDB847','#2E388C','#4D3326','#F2B3B3'], fan, 12,
+comp('Folding fan', ['#F7E3E0','#DE4F86','#C8491C','#571A0E','#17161A','#93BBA0'], fan, 12,
  orbs=[(0.50,0.62,130,1,6.0),(0.30,0.76,20,5,0.4),(0.72,0.70,18,5,0.4),(0.42,0.50,14,5,0.3),(0.62,0.80,16,5,0.3),(0.20,0.62,12,5,0.2),(0.8,0.55,12,5,0.2),(0.5,0.9,12,5,0.2)])
 
 def encode(c):
@@ -150,8 +150,8 @@ def encode(c):
     arc1, arc2 = [], []
     for i in range(5):
         arc1 += [rnd.uniform(0.1,0.9), rnd.uniform(0.1,0.9), rnd.uniform(180,340), rnd.uniform(140,320)]
-        tree = 1.0 if c['name'] in TREES else 0.0
-        arc2 += [rnd.uniform(-1,1), rnd.uniform(3.2,4.5), rnd.uniform(0,6.28), float(c['first']) if i==0 else (c['ob'] if i==1 else (tree if i==2 else 0.0))]
+        painted = PAINTED.get(c['name'], 0.0)
+        arc2 += [rnd.uniform(-1,1), rnd.uniform(3.2,4.5), rnd.uniform(0,6.28), float(c['first']) if i==0 else (c['ob'] if i==1 else (painted if i==2 else 0.0))]
     pal = sum([hexc(h) for h in c['pal']], [])
     row = ba+bc+bp+bcol+bsh+orb+ors+arc1+arc2+pal
     assert len(row) == 224, len(row)

@@ -148,9 +148,9 @@ final class Scene {
         unlockAt = now;
     }
 
-    /** The baobab stands in front of a sunset, painted by the background shader. */
-    boolean sunset() {
-        return style == 2 && mArc2[11] > 0.5f;
+    /** Some murals stand in front of a backdrop painted by the background shader: 0 none, else which one. */
+    int backdrop() {
+        return style == 2 ? Math.round(mArc2[11]) : 0;
     }
 
     void breathe(double start) {

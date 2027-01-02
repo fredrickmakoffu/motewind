@@ -165,7 +165,7 @@ final class DustRenderer {
             GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3);
             return;
         }
-        if (light > 0f || s.back > 0f || s.sunset()) {
+        if (light > 0f || s.back > 0f || s.backdrop() > 0) {
             // The faint light behind everything: one triangle, added to black.
             GLES30.glUseProgram(glowProgram);
             GLES30.glUniform2f(glowRes, width, height);
@@ -175,7 +175,7 @@ final class DustRenderer {
             GLES30.glUniform1f(glowBack, s.back);
             GLES30.glUniform1f(glowBackAmt, s.backAmt);
             GLES30.glUniform1f(hazeLoc, 0f);
-            GLES30.glUniform1f(glowScene, s.sunset() ? 1f : 0f);
+            GLES30.glUniform1f(glowScene, s.backdrop());
             GLES30.glUniform2fv(glowRef, 1, s.ref, 0);
             GLES30.glUniform1f(glowScatter, s.scatter);
             GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3);

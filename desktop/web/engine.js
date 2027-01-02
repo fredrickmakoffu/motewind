@@ -425,11 +425,11 @@ class Renderer {
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       return;
     }
-    const sunset = s.style === 2 && s.mArc2[11] > 0.5;
-    if (light > 0 || s.back > 0 || sunset) {
+    const painted = s.style === 2 ? Math.round(s.mArc2[11]) : 0;
+    if (light > 0 || s.back > 0 || painted) {
       gl.useProgram(this.glow);
       gl.uniform1f(this.gLoc[6], 0);
-      gl.uniform1f(this.gLoc[16], sunset ? 1 : 0); gl.uniform2fv(this.gLoc[9], s.ref); gl.uniform1f(this.gLoc[14], s.scatter);
+      gl.uniform1f(this.gLoc[16], painted); gl.uniform2fv(this.gLoc[9], s.ref); gl.uniform1f(this.gLoc[14], s.scatter);
       gl.uniform2f(this.gLoc[0], W, H); gl.uniform3fv(this.gLoc[1], s.palette); gl.uniform1f(this.gLoc[2], s.phase); gl.uniform1f(this.gLoc[3], light);
       gl.uniform1f(this.gLoc[4], s.back); gl.uniform1f(this.gLoc[5], s.backAmt);
       gl.drawArrays(gl.TRIANGLES, 0, 3);

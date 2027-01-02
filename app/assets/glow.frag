@@ -7,7 +7,7 @@ uniform float uPhase;
 uniform float uAmount;
 uniform float uBack;      // desktop backdrops: 0 black, 1 mist, 2 horizon, 3 aurora, 4 glow
 uniform float uBackAmt;
-uniform float uScene;     // 1 = the sunset behind the baobab
+uniform float uScene;     // 1 = the sunset behind the baobab, 2 = the light behind the fan
 // Haze: soft fields of colour under heavy film grain.
 uniform float uHaze;      // 0 = off, otherwise composition index + 1
 uniform float uHazeGrain; // grain cell, in reference pixels
@@ -191,10 +191,27 @@ vec3 sunset(vec2 frag){
   col += (hash(frag) - 0.5)*0.035;
   return max(col, vec3(0.0))*(1.0 - smoothstep(0.0, 1.0, uScatter));
 }
+// A warm, dim room for the fan, with its soft shadow. Same pivot and length as particles.vert.
+vec3 fanLight(vec2 frag){
+  float sc = max(uRes.x/uRef.x, uRes.y/uRef.y);
+  vec2 p = (vec2(frag.x, uRes.y - frag.y) - uRes*0.5)/sc + uRef*0.5;
+  bool wide = uRef.x > uRef.y;
+  float R = wide ? uRef.y*0.70 : uRef.x*0.500;
+  vec2 pivot = vec2(uRef.x*0.5, uRef.y*(wide ? 0.80 : 0.64));
+  vec2 d = (p - (pivot - vec2(0.0, R*0.45)))/R;
+  vec3 col = mix(uPal[3]*0.20, mix(uPal[3], uPal[0], 0.52), exp(-dot(d*vec2(0.62, 0.52), d*vec2(0.62, 0.52))*1.5));
+  vec2 s = p - pivot - vec2(14.0, 30.0);
+  float r = length(s)/R, th = atan(s.x, -s.y);
+  float inside = (1.0 - smoothstep(1.35, 1.52, abs(th)))*(1.0 - smoothstep(0.96, 1.06, r));
+  col *= 1.0 - 0.42*inside*smoothstep(0.0, 0.35, r);
+  col += (hash(frag) - 0.5)*0.03;
+  return max(col, vec3(0.0))*(1.0 - smoothstep(0.0, 1.0, uScatter));
+}
 void main(){
   vec2 p = gl_FragCoord.xy/uRes;
   p.y = 1.0 - p.y;
   if (uHaze > 0.5) { o = vec4(haze(gl_FragCoord.xy), 0.0); return; }
+  if (uScene > 1.5) { o = vec4(fanLight(gl_FragCoord.xy), 0.0); return; }
   if (uScene > 0.5) { o = vec4(sunset(gl_FragCoord.xy), 0.0); return; }
   float diag = length(uRes);
   vec2 a = (p - vec2(-0.12, 1.05))*uRes/diag;

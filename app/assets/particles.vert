@@ -172,6 +172,126 @@ void baobab(uint id, float q, float h1, float h2, float h3, float h5, float h6, 
   size *= max(u, 0.75);
 }
 
+// ---- The folding fan: pleated black paper painted with peonies, over carved wooden ribs ----
+// ARC2[2].w = 2. Angles are measured from straight up, radii as a share of the fan's length.
+const float FAN_A = 1.40;           // half the opening
+const float PLEATS = 24.0;
+const vec3 PEONY[9] = vec3[9](vec3(-0.80, 0.800, 66.0), vec3(-0.99, 0.735, 44.0), vec3(-0.62, 0.875, 36.0),
+    vec3(-0.10, 0.815, 58.0), vec3(0.17, 0.865, 52.0), vec3(0.98, 0.815, 34.0), vec3(1.10, 0.715, 34.0),
+    vec3(1.20, 0.840, 26.0), vec3(-1.25, 0.700, 22.0));
+const vec4 LEAF[16] = vec4[16](                 // angle, radius, direction, length
+    vec4(-1.06, 0.86, 2.5, 46.0), vec4(-0.93, 0.70, 3.9, 40.0), vec4(-0.63, 0.76, -0.4, 52.0), vec4(-0.72, 0.91, 0.9, 36.0),
+    vec4(-0.46, 0.84, 0.2, 40.0), vec4(-0.31, 0.90, 2.7, 34.0), vec4(-0.24, 0.76, 3.6, 42.0), vec4(0.04, 0.72, -1.2, 36.0),
+    vec4(0.04, 0.93, 1.9, 34.0), vec4(0.34, 0.80, -0.5, 48.0), vec4(0.46, 0.90, 0.6, 32.0), vec4(0.86, 0.72, 3.4, 34.0),
+    vec4(0.90, 0.90, 2.2, 34.0), vec4(1.15, 0.77, 0.1, 36.0), vec4(1.23, 0.72, -1.6, 32.0), vec4(-1.28, 0.80, 1.5, 32.0));
+
+vec2 polar(float th, float r){ return vec2(sin(th), -cos(th))*r; }
+
+// A blossom seen face on: returns its colour and whether p is inside it.
+bool blossom(vec2 d, float size, float seed, out vec3 col){
+  float an = atan(d.y, d.x) + seed, r = length(d)/size;
+  float edge = 0.80 + 0.20*abs(cos(an*3.0));
+  if (r > edge) return false;
+  float ring = fract(r*2.6 - 0.22*abs(cos(an*4.0 + floor(r*2.6)*1.9)));       // layers of petals
+  col = mix(uPal[1], uPal[0], smoothstep(0.45, 0.95, ring)*(0.35 + 0.65*r));
+  col = mix(col, uPal[1]*0.55, (1.0 - smoothstep(0.0, 0.22, ring))*0.7);
+  if (r < 0.24) col = mix(vec3(0.98, 0.78, 0.25), uPal[1]*0.45, step(0.55, vnoise(d*0.35)));
+  return true;
+}
+
+void fan(float q, float h1, float h2, float h3, float h5, float h6, float h7, float h8,
+         out vec2 pos, out vec3 col, out float light, out float size, out float alpha, out float soft){
+  bool wide = uRef.x > uRef.y;
+  float u = wide ? 1.0 : 1.0;
+  float R = wide ? uRef.y*0.70 : uRef.x*0.500;
+  vec2 pivot = vec2(uRef.x*0.5, uRef.y*(wide ? 0.80 : 0.64));
+  light = 0.80; alpha = 0.97; soft = 0.12; size = 3.5 + 1.2*h7;
+  vec2 p;
+  if (q < 0.60) {                                   // the painted leaf
+    float th = (h1*2.0 - 1.0)*FAN_A;
+    float seg = (th + FAN_A)/(2.0*FAN_A)*PLEATS;
+    float fold = abs(fract(seg) - 0.5)*2.0;         // 0 mid-panel, 1 at a crease
+    float r1 = 1.0 - 0.016*fold;
+    float r = sqrt(mix(0.605*0.605, r1*r1, h2));
+    p = polar(th, r*R);
+    col = mix(uPal[4], uPal[4] + vec3(0.13, 0.13, 0.15), fract(seg) < 0.5 ? 0.15 + 0.35*fract(seg) : 0.75 - 0.4*fract(seg));
+    float shade = fract(seg) < 0.5 ? 1.08 : 0.82;
+    bool painted = false;
+    for (int i = 0; i < 16; i++) {
+      vec2 d = p - polar(LEAF[i].x, LEAF[i].y*R);
+      vec2 ax = vec2(cos(LEAF[i].z), sin(LEAF[i].z));
+      float len = LEAF[i].w*R/540.0;
+      vec2 l = vec2(dot(d, ax)/len, dot(d, vec2(-ax.y, ax.x))/(len*0.42));
+      if (l.x*l.x + l.y*l.y*(1.0 + 0.8*max(l.x, 0.0)) < 1.0) {
+        col = mix(uPal[5]*0.62, uPal[5], smoothstep(-0.8, 0.9, l.x));
+        if (abs(l.y) < 0.10) col = uPal[0]*0.85;
+        painted = true;
+      }
+    }
+    for (int i = 0; i < 9; i++) {
+      vec3 bc;
+      if (blossom(p - polar(PEONY[i].x, PEONY[i].y*R), PEONY[i].z*1.34*R/540.0, float(i)*1.7, bc)) { col = bc; painted = true; }
+    }
+    if (!painted) {                                 // sprays of small white buds around the blossoms
+      float near = 1e4;
+      for (int i = 0; i < 9; i++) near = min(near, length(p - polar(PEONY[i].x, PEONY[i].y*R)) - PEONY[i].z*1.34*R/540.0);
+      vec2 w = p + 15.0*vec2(vnoise(p*0.045), vnoise(p*0.045 + 31.0));     // bent, so no grid shows
+      vec2 cell = floor(w/15.0);
+      vec2 c = (cell + 0.2 + 0.6*vec2(rnd(uint(cell.x + 500.0), uint(cell.y + 500.0)), rnd(uint(cell.y + 900.0), uint(cell.x + 900.0))))*15.0;
+      float k = rnd(uint(cell.x + 1300.0), uint(cell.y + 700.0));
+      float spray = (1.0 - smoothstep(20.0, 85.0, near))*0.55 + 0.25*step(0.70, vnoise(p*0.022 + 4.0));
+      if (k < spray && length(w - c) < 2.0 + 5.0*rnd(uint(cell.y + 1700.0), uint(cell.x + 300.0)))
+        col = mix(uPal[0], k < spray*0.4 ? uPal[5] : uPal[1], k < spray*0.6 ? 0.55 : 0.0)*0.95;
+    }
+    col *= shade;
+    if (r > r1 - 0.012) col = mix(col, uPal[0], 0.18);
+  } else if (q < 0.90) {                            // carved ribs
+    float i = floor(h1*PLEATS);
+    float th = ((i + 0.5)/PLEATS*2.0 - 1.0)*FAN_A;
+    float r = mix(0.04, 0.61, h2);
+    float half_ = mix(7.0, 15.0, smoothstep(0.08, 0.60, r))*R/540.0;
+    float x = h3*2.0 - 1.0;
+    // Fretwork: slots and diamonds cut out of each rib, drawn by moving those grains to the rib's edges.
+    float slot = step(0.20, r)*step(r, 0.575);
+    float cut = 0.55*abs(sin(r*74.0))*slot;
+    if (abs(x) < cut) x = sign(x)*(cut + abs(x)*(1.0 - cut));
+    vec2 across = vec2(cos(th), sin(th));
+    p = polar(th, r*R) + across*x*half_;
+    col = mix(uPal[2], uPal[3], 0.15 + 0.55*smoothstep(0.45, 1.0, abs(x)) + 0.25*step(0.5, fract(i*0.5)));
+    col = mix(col, uPal[2]*1.25, smoothstep(0.5, 0.0, abs(x + 0.35))*0.4);
+    float a = floor((th + FAN_A)/0.115);
+    for (int k = 0; k < 2; k++) {                   // two garlands of small blossoms painted across the ribs
+      float ga = (a + float(k)*0.5 + 0.25)*0.115 - FAN_A;
+      float gr = k == 0 ? 0.455 + 0.035*sin(ga*7.0) : 0.575 + 0.012*sin(ga*11.0);
+      vec2 d = p - polar(ga, gr*R);
+      float s = (k == 0 ? 15.0 : 10.0)*(0.7 + 0.6*vnoise(vec2(a*3.1, float(k))))*R/540.0;
+      vec3 bc;
+      if (blossom(d, s, a, bc)) col = mix(bc, uPal[0], 0.45);
+    }
+  } else if (q < 0.975) {                           // the two thick guard sticks
+    float side = h1 < 0.72 ? 1.0 : -1.0;
+    float th = side*(FAN_A + 0.028);
+    float r = mix(0.02, 1.0, h2);
+    float x = h3*2.0 - 1.0;
+    p = polar(th, r*R) + vec2(cos(th), sin(th))*x*mix(12.0, 17.0, r)*R/540.0;
+    col = mix(uPal[2], uPal[3], 0.20 + 0.6*smoothstep(0.4, 1.0, abs(x)));
+    float k = floor(r*13.0);
+    vec3 bc;
+    if (r > 0.30 && blossom(p - polar(th, (k + 0.5)/13.0*R), (9.0 + 6.0*vnoise(vec2(k, 2.0)))*R/540.0, k, bc)) col = mix(bc, uPal[0], 0.4);
+  } else if (q < 0.992) {                           // rivet
+    float an = TAU*h3, rr = sqrt(h1);
+    p = vec2(cos(an), sin(an))*rr*0.062*R;
+    col = mix(uPal[3]*1.5, uPal[3]*0.5, smoothstep(0.2, 1.0, rr));
+    if (length(p + vec2(0.012*R)) < 0.014*R) col = uPal[0];
+  } else {                                          // a few petals drifting down
+    float fall = fract(h2 + uPhase);
+    p = vec2((h1 - 0.5)*uRef.x + sin(TAU*(uPhase*2.0 + h8))*30.0, -R*1.5 + fall*R*2.4);
+    col = mix(uPal[1], uPal[0], h6);
+    size = 3.0 + 3.0*h6*h6; alpha = 0.55*sin(3.14159*fall)*h3; soft = 0.5;
+  }
+  pos = pivot + p*u;
+}
+
 vec2 bodyAt(int k, float s){
   vec4 A = BA[k], C = BC[k], P = BP[k];
   vec2 a = A.xy*uRef, b = A.zw*uRef, c = C.xy*uRef, d = C.zw*uRef;
@@ -256,7 +376,9 @@ void main(){
   pos += lift*(nor*uSide[r]*(k3<0.7?1.0:-1.0)*(50.0+130.0*k3) + tang*(k1-0.5)*110.0 + cloud*(25.0+60.0*h6));
 
   vec3 mCol = vec3(0.0); float mLight = 1.0, mSize = 2.0, mAlpha = 1.0, mSoft = 0.15; bool mAdd = false;
-  if (uStyle == 2 && ARC2[2].w > 0.5) {
+  if (uStyle == 2 && ARC2[2].w > 1.5) {
+    fan(q, h1, h2, h3, h5, h6, h7, h8, pos, mCol, mLight, mSize, mAlpha, mSoft);
+  } else if (uStyle == 2 && ARC2[2].w > 0.5) {
     baobab(id, q, h1, h2, h3, h5, h6, h7, h8, pos, mCol, mLight, mSize, mAlpha, mSoft);
   } else if (uStyle == 2) {
     float obst = ARC2[1].w;                       // a composition can give its orbs a bigger share
