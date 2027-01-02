@@ -25,6 +25,7 @@ FPS, LENGTH, FADE = 15, 60, 15          # four seconds; the last second is blend
 
 def save(frames, name):
     """The frames just past the end fade into the opening ones, so the loop has no jump."""
+    LENGTH = len(frames) - FADE
     loop = [Image.blend(frames[LENGTH + i], frames[i], i / FADE) if i < FADE else frames[i] for i in range(LENGTH)]
     loop[0].save(OUT / f'{name}.webp', quality=80, method=6)
     ff = subprocess.Popen(['ffmpeg', '-y', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24',
@@ -53,7 +54,8 @@ def grain(name, **opts):
     for i in range(150):                # five seconds, so everything has settled
         step(i)
     frames = []
-    for i in range(LENGTH + FADE):
+    length = 75 if name == 'look_mural_8' else LENGTH      # the baobab: exactly one gust, so it joins cleanly
+    for i in range(length + FADE):
         step(150 + i); step(150 + i)
         frames.append(sim.image().resize(CARD, Image.LANCZOS))
     save(frames, name)

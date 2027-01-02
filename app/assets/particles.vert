@@ -75,8 +75,18 @@ uniform vec4  ARC1[5], ARC2[5];     // orbit lines: centre and radii; rotation, 
 // ---- The baobab: a real branching tree, grown from the grain's own number ----
 // ARC2[2].w marks the composition. Lengths are in portrait reference pixels, measured from the foot of the trunk.
 const vec2 LIMB_S[7] = vec2[7](vec2(-98,-596), vec2(-76,-626), vec2(-40,-646), vec2(14,-656), vec2(54,-640), vec2(86,-620), vec2(102,-592));
-const vec2 LIMB_C[7] = vec2[7](vec2(-220,-700), vec2(-150,-810), vec2(-44,-850), vec2(0,-880), vec2(120,-836), vec2(206,-772), vec2(266,-682));
-const vec2 LIMB_E[7] = vec2[7](vec2(-420,-850), vec2(-300,-1010), vec2(-136,-1104), vec2(60,-1136), vec2(232,-1074), vec2(362,-962), vec2(438,-812));
+const vec2 LIMB_C[7] = vec2[7](vec2(-246,-718), vec2(-168,-861), vec2(-49,-913), vec2(0,-952), vec2(134,-895), vec2(231,-812), vec2(298,-695));
+const vec2 LIMB_E[7] = vec2[7](vec2(-462,-905), vec2(-336,-1121), vec2(-152,-1243), vec2(67,-1285), vec2(260,-1204), vec2(402,-1056), vec2(478,-858));
+
+// The wind comes from the left: the crown leans with each gust and the twigs flutter. It depends only on
+// where a point is, so a branch and its parent move together. Three gusts per loop, about five seconds each.
+vec2 wind(vec2 p){
+  float far = clamp(length((p - vec2(0.0, -640.0))*vec2(0.85, 1.0))/820.0, 0.0, 1.0);
+  float bend = pow(far, 1.6);
+  float gust = 0.40 + 0.60*sin(TAU*3.0*uPhase - p.x*0.0042 + p.y*0.0015);
+  float flutter = sin(TAU*8.0*uPhase - p.x*0.021 + p.y*0.014);
+  return p + bend*vec2(40.0*gust + 7.0*flutter, 11.0*sin(TAU*3.0*uPhase - p.x*0.0055 - 1.3) + 4.0*flutter);
+}
 
 vec2 quad(vec2 a, vec2 b, vec2 c, float t){ float m = 1.0 - t; return m*m*a + 2.0*m*t*b + t*t*c; }
 
@@ -91,7 +101,7 @@ void sprout(inout vec2 a, inout vec2 b, inout vec2 c, uint key, int child, int c
   vec2 dir = normalize(vec2(cos(th), sin(th)) + vec2(0.0, -0.22));
   float len = reach*(0.65 + 0.70*rnd(key, 33u));
   vec2 to = from + dir*len;
-  float roof = -1250.0 + to.x*to.x/900.0;            // the flat, wide crown
+  float roof = -1460.0 + to.x*to.x/780.0;            // the flat, wide crown
   if (to.y < roof) to.y = mix(to.y, roof, 0.85);
   a = from; b = from + normalize(along + dir)*len*0.52; c = to;
 }
@@ -104,7 +114,7 @@ void baobab(uint id, float q, float h1, float h2, float h3, float h5, float h6, 
   vec3 dark = uPal[4], rim = uPal[2];
   light = 1.0; alpha = 0.97; soft = 0.15;
   vec2 p;
-  float lean = sin(TAU*uPhase);
+  float lean = 0.5 + 0.5*sin(TAU*3.0*uPhase);             // the grass bows with the same gusts
   if (q < 0.34) {                                   // trunk
     float t = h1;
     float w = 134.0 + 92.0*exp(-t*10.0) + 15.0*sin(t*5.2 + 0.6) + 14.0*smoothstep(0.80, 1.0, t);
@@ -121,9 +131,9 @@ void baobab(uint id, float q, float h1, float h2, float h3, float h5, float h6, 
     vec2 a = LIMB_S[k], b = LIMB_C[k], c = LIMB_E[k];
     uint key = uint(k + 11);
     float pick = rnd(id, 41u);
-    if (level > 0) { int i = int(pick*6.0); key = pcg(key*31u + uint(i)); sprout(a, b, c, key, i, 6, 215.0); }
-    if (level > 1) { int i = int(rnd(id, 42u)*5.0); key = pcg(key*37u + uint(i)); sprout(a, b, c, key, i, 5, 118.0); }
-    if (level > 2) { int i = int(rnd(id, 43u)*4.0); key = pcg(key*41u + uint(i)); sprout(a, b, c, key, i, 4, 66.0); }
+    if (level > 0) { int i = int(pick*6.0); key = pcg(key*31u + uint(i)); sprout(a, b, c, key, i, 6, 250.0); }
+    if (level > 1) { int i = int(rnd(id, 42u)*5.0); key = pcg(key*37u + uint(i)); sprout(a, b, c, key, i, 5, 138.0); }
+    if (level > 2) { int i = int(rnd(id, 43u)*4.0); key = pcg(key*41u + uint(i)); sprout(a, b, c, key, i, 4, 76.0); }
     float t = h1;
     vec2 at = quad(a, b, c, t);
     vec2 along = normalize(mix(b - a, c - b, t) + 0.001);
@@ -132,18 +142,18 @@ void baobab(uint id, float q, float h1, float h2, float h3, float h5, float h6, 
     float x = h3*2.0 - 1.0;
     p = at + vec2(-along.y, along.x)*x*w;
     col = mix(dark, rim, level < 2 ? smoothstep(0.62, 1.0, abs(x))*(0.25 + 0.55*h8) : 0.10*h8);
-    size = level == 0 ? 3.6 + 2.0*h7 : (level == 1 ? 3.4 + 1.4*h7 : (level == 2 ? 3.2 : 2.7));
+    size = level == 0 ? 4.6 + 2.2*h7 : (level == 1 ? 3.4 + 1.4*h7 : (level == 2 ? 3.2 : 2.7));
     if (level == 3 && h7 > 0.74) {                  // seed pods and dry leaves at the tips
       p = c + vec2(cos(TAU*h5), sin(TAU*h5)*0.7)*sqrt(h6)*17.0;
       size = 2.6 + 2.2*h8; alpha = 0.85;
     }
-    p.x += sin(TAU*uPhase + p.x*0.011)*5.0*smoothstep(700.0, 1150.0, -p.y);     // a slow breeze in the crown
+    p = wind(p);
   } else if (q < 0.965) {                           // grass, bushes and far-off trees
     if (h2 < 0.55) {
       float x = (h1 - 0.5)*uRef.x/u;
       float depth = pow(h5, 1.6)*250.0;
       float tall = (7.0 + 24.0*rnd(uint(int(h1*260.0)), 51u))*(1.0 + depth/300.0);
-      p = vec2(x + h3*h3*tall*0.35*(h6 - 0.5) + lean*h3*3.0, depth + 10.0 - h3*tall);
+      p = vec2(x + h3*h3*tall*0.35*(h6 - 0.5) + lean*h3*h3*9.0, depth + 10.0 - h3*tall);
       col = dark*0.8; size = 2.8;
     } else {
       int n = int(min((h2 - 0.55)/0.45*7.0, 6.0));
@@ -161,6 +171,7 @@ void baobab(uint id, float q, float h1, float h2, float h3, float h5, float h6, 
         float an = TAU*h3, rr = sqrt(h1);
         p = vec2(x + (cx + cos(an)*rr*20.0)*s, (cy + sin(an)*rr*(bush ? 14.0 : 11.0))*s + 8.0);
       }
+      p.x += lean*6.0*s*clamp((8.0 - p.y)/70.0, 0.0, 1.0);
       col = dark; size = 2.9;
     }
   } else {                                          // sparks of warm dust rising
