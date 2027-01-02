@@ -33,10 +33,12 @@ drawn from grains; the pointer, tilt and wake still move it.
 ## Using the app (Android)
 
 The gallery shows your wallpaper large at the top, then a shelf of pictures for each family. Tap one to see
-it live. The bar at the bottom has **Adjust**, **Video**, **Breathe**, **Screensaver** and **Set wallpaper**;
-**Full screen** is in the top corner. Trying a look does not change your live wallpaper until you set it.
-Run `python3 tools/gen_thumbs.py` after changing how a look is drawn, to refresh its picture
-(needs moderngl, Pillow and Playwright).
+it live. The bar at the bottom has **Adjust**, **Video**, **Screensaver** and **Set wallpaper**;
+**Breathe** and **Full screen** sit at the top. Trying a look does not change your live wallpaper until you set it.
+
+In the gallery, the two cards most in view on each shelf move; the rest hold still, and nothing moves in
+battery saver. The moving pictures are short loops in `app/res/raw`. Run `python3 tools/gen_thumbs.py` after
+changing how a look is drawn, to refresh them (needs moderngl, Pillow, Playwright and ffmpeg).
 
 ## Make a video (Android)
 

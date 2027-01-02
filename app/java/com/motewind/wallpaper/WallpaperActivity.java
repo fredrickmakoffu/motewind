@@ -44,8 +44,8 @@ import java.util.Locale;
  * what you see; until then the live wallpaper is untouched.
  */
 public class WallpaperActivity extends Activity implements Recorder.Listener {
-    private static final int ADJUST = 0, VIDEO = 1, BREATHE = 2, SCREENSAVER = 3;
-    private static final String[] TABS = {"Adjust", "Video", "Breathe", "Screensaver"};
+    private static final int ADJUST = 0, VIDEO = 1, SCREENSAVER = 2, BREATHE = 3;
+    private static final String[] TABS = {"Adjust", "Video", "Screensaver"};
     // The steps of making a video.
     private static final int READY = 0, MOMENT = 1, QUALITY = 2;
 
@@ -56,7 +56,9 @@ public class WallpaperActivity extends Activity implements Recorder.Listener {
     private LinearLayout chrome, panel, bottom;
     private int step = READY;
     private ScrollView sheet;
-    private TextView apply, back, full, cue;
+    private TextView apply, cue;
+    private LinearLayout top;
+    private boolean ownPace;
     private int open = -1;
     private boolean fineOpen, immersive;
 
@@ -93,25 +95,29 @@ public class WallpaperActivity extends Activity implements Recorder.Listener {
         root.setBackgroundColor(Color.BLACK);
         addDust(true);
 
-        back = Ui.text(this, "\u2039  " + look.name, 17, Color.WHITE);
-        back.setBackground(Ui.round(this, 0xB0000000, 22));
-        back.setPadding(dp(16), dp(10), dp(18), dp(10));
-        back.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { finish(); }
+        top = new LinearLayout(this);
+        top.setPadding(dp(12), dp(12), dp(12), 0);
+        TextView back = pill("\u2039  " + look.name, new Runnable() {
+            @Override public void run() { finish(); }
         });
-        FrameLayout.LayoutParams top = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START);
-        top.setMargins(dp(12), dp(12), 0, 0);
-        root.addView(back, top);
-
-        full = Ui.text(this, "Full screen", 14, Color.WHITE);
-        full.setBackground(Ui.round(this, 0xB0000000, 22));
-        full.setPadding(dp(16), dp(12), dp(16), dp(12));
-        full.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { fullScreen(false); }
+        top.addView(back);
+        top.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
+        TextView breathe = pill("Breathe", new Runnable() {
+            @Override public void run() {
+                if (recorder != null) return;
+                ownPace = Config.load(WallpaperActivity.this, draft).pace != 0;
+                show(BREATHE);
+            }
         });
-        FrameLayout.LayoutParams corner = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
-        corner.setMargins(0, dp(12), dp(12), 0);
-        root.addView(full, corner);
+        LinearLayout.LayoutParams beside = new LinearLayout.LayoutParams(-2, -2);
+        beside.setMargins(0, 0, dp(8), 0);
+        top.addView(breathe, beside);
+        top.addView(pill("Full screen", new Runnable() {
+            @Override public void run() {
+                if (recorder == null) fullScreen(-1);
+            }
+        }));
+        root.addView(top, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
 
         chrome = new LinearLayout(this);
         chrome.setOrientation(LinearLayout.VERTICAL);
@@ -119,7 +125,7 @@ public class WallpaperActivity extends Activity implements Recorder.Listener {
         float r = dp(28);
         bg.setCornerRadii(new float[] {r, r, r, r, 0, 0, 0, 0});
         chrome.setBackground(bg);
-        chrome.setPadding(0, dp(12), 0, dp(16));
+        chrome.setPadding(0, dp(16), 0, dp(28));
         chrome.setClickable(true);
 
         final int screen = getResources().getDisplayMetrics().heightPixels;
@@ -138,14 +144,13 @@ public class WallpaperActivity extends Activity implements Recorder.Listener {
         chrome.addView(sheet);
 
         bottom = new LinearLayout(this);
-        bottom.setPadding(dp(12), dp(4), dp(12), dp(4));
+        bottom.setPadding(dp(12), 0, dp(12), dp(8));
         for (int i = 0; i < TABS.length; i++) {
-            if (i == BREATHE && look.pond()) continue;     // breathing moves grains, which the scenes lack
             final int which = i;
             TextView t = Ui.text(this, TABS[i], 14, Color.WHITE);
             t.setGravity(Gravity.CENTER);
-            t.setMinHeight(dp(52));
-            t.setSingleLine(true);
+            t.setMinHeight(dp(56));
+            t.setMaxLines(1);           // setSingleLine would cancel the minimum height
             Ui.paint(t, false);
             t.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { show(which); }
@@ -160,6 +165,20 @@ public class WallpaperActivity extends Activity implements Recorder.Listener {
         });
         root.addView(chrome, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
         setContentView(root);
+    }
+
+    /** A button that floats over the wallpaper. */
+    private TextView pill(String name, final Runnable tap) {
+        TextView t = Ui.text(this, name, 14, Color.WHITE);
+        t.setBackground(Ui.round(this, 0xB0000000, 24));
+        t.setGravity(Gravity.CENTER);
+        t.setMinHeight(dp(48));
+        t.setMaxLines(1);
+        t.setPadding(dp(14), 0, dp(14), 0);
+        t.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { tap.run(); }
+        });
+        return t;
     }
 
     private void addDust(boolean assemble) {
@@ -537,14 +556,37 @@ public class WallpaperActivity extends Activity implements Recorder.Listener {
 
     // ---- Breathe
 
+    /** Take the usual pace and go, or pick one first. */
     private void breathing() {
-        int chosen = Config.load(this, draft).pace;
-        heading("Breathe", "Follow the grains in and out.");
         String[] names = {"Calm", "Box", "Even"};
         String[] about = {"In for 4, out for 6", "In 4, hold 4, out 4, hold 4", "In for 5, out for 5"};
+        final int saved = Config.load(this, draft).pace;
+        if (step == READY) {
+            heading("Breathe", look.pond() ? "Follow the words over the scene." : "Follow the grains in and out.");
+            Ui.option(panel, "Default", names[0] + ". " + about[0], !ownPace, new Runnable() {
+                @Override public void run() {
+                    ownPace = false;
+                    build();
+                }
+            });
+            Ui.option(panel, "Choose my pace", "Calm, box or even", ownPace, new Runnable() {
+                @Override public void run() {
+                    ownPace = true;
+                    build();
+                }
+            });
+            Ui.button(panel, "Continue", new Runnable() {
+                @Override public void run() {
+                    if (ownPace) go(1);
+                    else fullScreen(0);
+                }
+            });
+            return;
+        }
+        heading("Choose your pace", null);
         for (int i = 0; i < names.length; i++) {
             final int k = i;
-            Ui.option(panel, names[i], about[i], i == chosen, new Runnable() {
+            Ui.option(panel, names[i], about[i], i == saved, new Runnable() {
                 @Override public void run() {
                     putEverywhere("pace", k);     // remembered for next time
                     build();
@@ -552,7 +594,7 @@ public class WallpaperActivity extends Activity implements Recorder.Listener {
             });
         }
         Ui.button(panel, "Start", new Runnable() {
-            @Override public void run() { fullScreen(true); }
+            @Override public void run() { fullScreen(saved); }
         });
     }
 
@@ -588,16 +630,17 @@ public class WallpaperActivity extends Activity implements Recorder.Listener {
         panel.addView(note);
     }
 
-    private void fullScreen(boolean breathe) {
+    /** Hides everything but the wallpaper. A pace of 0 or more also starts a breathing session. */
+    private void fullScreen(int breathing) {
+        show(-1);
         immersive = true;
         chrome.setVisibility(View.GONE);
-        back.setVisibility(View.GONE);
-        full.setVisibility(View.GONE);
+        top.setVisibility(View.GONE);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         root.setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
                 | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
-        if (!breathe) return;
-        pace = Config.load(this, draft).pace;
+        if (breathing < 0) return;
+        pace = breathing;
         breathStart = SystemClock.uptimeMillis() / 1000.0;
         dust.breathe(breathStart);
         cue = Ui.text(this, "", 18, Color.argb(150, 255, 255, 255));
@@ -620,15 +663,14 @@ public class WallpaperActivity extends Activity implements Recorder.Listener {
             addDust(false);
         }
         chrome.setVisibility(View.VISIBLE);
-        back.setVisibility(View.VISIBLE);
-        full.setVisibility(View.VISIBLE);
+        top.setVisibility(View.VISIBLE);
     }
 
     @Override
     public void onBackPressed() {
         if (immersive) leaveFullScreen();
         else if (recorder != null) recorder.cancel();
-        else if (open == VIDEO && step > READY && last == null) go(step - 1);
+        else if ((open == BREATHE || open == VIDEO && last == null) && step > READY) go(step - 1);
         else if (open >= 0) show(-1);
         else super.onBackPressed();
     }

@@ -6,9 +6,11 @@ import android.app.WallpaperManager;
 import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.Rect;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewTreeObserver;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
@@ -27,6 +29,15 @@ public class SettingsActivity extends Activity {
     private ScrollView scroll;
     private final List<HorizontalScrollView> shelves = new ArrayList<>();
     private int built = -2;
+    private Motion hero;
+    private FrameLayout heroCard;
+    private final List<List<Motion>> moving = new ArrayList<>();     // one list per shelf
+    private final List<Motion> playing = new ArrayList<>();
+    private boolean awake;
+
+    private final Runnable choose = new Runnable() {
+        @Override public void run() { chooseWhatMoves(); }
+    };
 
     @Override
     protected void onCreate(Bundle state) {
@@ -35,12 +46,72 @@ public class SettingsActivity extends Activity {
         scroll.setBackgroundColor(Color.BLACK);
         scroll.setFitsSystemWindows(true);
         setContentView(scroll);
+        // Fires for up-and-down and sideways scrolling alike. Wait for it to settle before switching.
+        scroll.getViewTreeObserver().addOnScrollChangedListener(new ViewTreeObserver.OnScrollChangedListener() {
+            @Override public void onScrollChanged() { settle(150); }
+        });
+    }
+
+    @Override
+    protected void onPause() {
+        awake = false;
+        scroll.removeCallbacks(choose);
+        for (Motion m : playing) m.stop();
+        playing.clear();
+        super.onPause();
+    }
+
+    private void settle(int wait) {
+        scroll.removeCallbacks(choose);
+        if (awake) scroll.postDelayed(choose, wait);
+    }
+
+    /** On each shelf that is on screen, the two cards most in view move. Everything else holds still. */
+    private void chooseWhatMoves() {
+        List<Motion> next = new ArrayList<>();
+        if (Motion.allowed(this)) {
+            if (hero != null && shown(heroCard) >= 0.5f) next.add(hero);
+            for (int s = 0; s < shelves.size(); s++) {
+                LinearLayout line = (LinearLayout) shelves.get(s).getChildAt(0);
+                int best = -1, second = -1;
+                float bestShown = 0.4f, secondShown = 0.4f;       // less than this in view does not count
+                for (int i = 0; i < line.getChildCount(); i++) {
+                    float f = shown(line.getChildAt(i));
+                    if (f > bestShown + 0.01f) {
+                        second = best;
+                        secondShown = bestShown;
+                        best = i;
+                        bestShown = f;
+                    } else if (f > secondShown + 0.01f) {
+                        second = i;
+                        secondShown = f;
+                    }
+                }
+                if (best >= 0) next.add(moving.get(s).get(best));
+                if (second >= 0) next.add(moving.get(s).get(second));
+            }
+        }
+        // A phone can only decode so many at once; the topmost win.
+        while (next.size() > 5) next.remove(next.size() - 1);
+        for (Motion m : playing) if (!next.contains(m)) m.stop();
+        for (Motion m : next) m.play();
+        playing.clear();
+        playing.addAll(next);
+    }
+
+    /** How much of a card is on screen, 0 to 1. */
+    private float shown(View v) {
+        Rect r = new Rect();
+        if (v.getWidth() == 0 || v.getHeight() == 0 || !v.getGlobalVisibleRect(r)) return 0f;
+        return r.width() * (float) r.height() / (v.getWidth() * (float) v.getHeight());
     }
 
     /** Rebuilt only when the wallpaper has changed, and left where it was scrolled to. */
     @Override
     protected void onResume() {
         super.onResume();
+        awake = true;
+        settle(300);
         int on = current();
         if (on == built) return;
         built = on;
@@ -48,12 +119,14 @@ public class SettingsActivity extends Activity {
         final int[] x = new int[shelves.size()];
         for (int i = 0; i < x.length; i++) x[i] = shelves.get(i).getScrollX();
         shelves.clear();
+        moving.clear();
         scroll.removeAllViews();
         scroll.addView(gallery(on));
         scroll.post(new Runnable() {
             @Override public void run() {
                 scroll.scrollTo(0, y);
                 for (int i = 0; i < x.length && i < shelves.size(); i++) shelves.get(i).scrollTo(x[i], 0);
+                settle(300);
             }
         });
     }
@@ -86,7 +159,9 @@ public class SettingsActivity extends Activity {
         int heroWidth = screen * 58 / 100;
         LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(heroWidth, heroWidth * 13 / 6);
         hp.gravity = Gravity.CENTER_HORIZONTAL;
-        list.addView(card(first, on >= 0 ? "On your phone" : "Try this one", false), hp);
+        heroCard = card(first, on >= 0 ? "On your phone" : "Try this one", false);
+        hero = motion(heroCard, first);
+        list.addView(heroCard, hp);
 
         int width = screen * 38 / 100;
         String section = null;
@@ -105,16 +180,19 @@ public class SettingsActivity extends Activity {
                 shelf.addView(line);
                 list.addView(shelf);
                 shelves.add(shelf);
+                moving.add(new ArrayList<Motion>());
             }
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(width, width * 13 / 6);
             p.setMargins(dp(6), 0, dp(6), 0);
-            line.addView(card(i, null, i == on), p);
+            FrameLayout card = card(i, null, i == on);
+            moving.get(moving.size() - 1).add(motion(card, i));
+            line.addView(card, p);
         }
         return list;
     }
 
     /** A picture in the shape of a phone, with its name written on it. */
-    private View card(final int index, String caption, boolean on) {
+    private FrameLayout card(final int index, String caption, boolean on) {
         Looks.Look look = Looks.ALL.get(index);
         FrameLayout frame = new FrameLayout(this);
         frame.setBackground(Ui.round(this, Ui.CARD, 22));
@@ -146,6 +224,10 @@ public class SettingsActivity extends Activity {
             }
         });
         return frame;
+    }
+
+    private Motion motion(FrameLayout card, int index) {
+        return new Motion(card, getResources().getIdentifier(Looks.ALL.get(index).thumb, "raw", getPackageName()));
     }
 
     static boolean isActive(Activity a) {
