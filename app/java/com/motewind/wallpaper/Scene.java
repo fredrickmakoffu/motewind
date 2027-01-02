@@ -11,6 +11,9 @@ final class Scene {
     final float[] palette = new float[18], charge = new float[2];
     int count;
     float glow, grain, phase = 0.2f;
+    /** The folding fan's 30 second round. Starts near its end, so the first wave comes a few seconds in. */
+    float fan = 0.84f;
+    private double fanAcc = 0.84;
 
     Options options = new Options();
 
@@ -249,6 +252,8 @@ final class Scene {
         grain = Options.GRAIN[o.grain];
         phaseAcc = (phaseAcc + dt * Options.SPEED[o.speed] / 15.0) % 1.0;
         phase = (float) phaseAcc;
+        fanAcc = (fanAcc + dt * Options.SPEED[o.speed] / 30.0) % 1.0;
+        fan = (float) fanAcc;
         float ease = snap ? 1f : 1f - (float) Math.exp(-dt * 1.1);
 
         updateShape(o, wall, now, ease);

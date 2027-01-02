@@ -5,6 +5,7 @@ precision highp float;
 precision highp int;
 
 uniform float uPhase;       // 0..1 over one loop
+uniform float uFan;         // 0..1 over the folding fan's 30 second round: one burst of waving, then rest
 uniform vec2  uRes;         // surface size in pixels
 uniform vec2  uRef;         // composition space: 1080x2400 portrait, 2400x1080 landscape
 uniform float uCount;
@@ -176,7 +177,8 @@ void baobab(uint id, float q, float h1, float h2, float h3, float h5, float h6, 
 // ARC2[2].w = 2. Angles are measured from straight up, radii as a share of the fan's length.
 const float FAN_A = 1.40;           // half the opening
 const float PLEATS = 24.0;
-const float STROKE = 0.44;          // share of each 7.5 seconds spent fanning: three strokes
+const float ROUND = 30.0;           // seconds at standard speed
+const float STROKE = 3.3;           // seconds of each round spent fanning: three strokes
 const float STROKES = 3.0;
 
 // Where the wrist is at time t (0..1 through a burst of fanning). Positive tips the top towards the viewer;
@@ -212,10 +214,10 @@ bool blossom(vec2 d, float size, float seed, out vec3 col){
 // Fanning: the fan swings about a level line through the rivet, towards the viewer and away, in depth.
 // The left side goes first and the right follows, and the far edge trails the wrist, so the leaf bends
 // against the air. p is measured from the rivet; near comes back as how much larger it now looks.
-vec2 swing(vec2 p, float R, out float near, out float tip){
+vec2 swing(vec2 p, float R, float secs, out float near, out float tip){
   float reach = clamp(length(p)/R, 0.0, 1.0);
   float across = clamp(p.x/R, -1.0, 1.0)*0.5 + 0.5;
-  float t = fract(uPhase*2.0)/STROKE - 0.055*across - 0.085*reach*reach;
+  float t = secs/STROKE - 0.055*across - 0.085*reach*reach;
   float a = 0.22*wrist(t) + 0.030*reach*reach*(wrist(t) - wrist(t - 0.07));
   near = 2.6*R/(2.6*R + p.y*sin(a));
   tip = sin(a)*reach;
@@ -229,7 +231,7 @@ void fan(uint id_, float q, float h1, float h2, float h3, float h5, float h6, fl
   vec2 pivot = vec2(uRef.x*0.5, uRef.y*(wide ? 0.80 : 0.64));
   light = 0.80; alpha = 0.97; soft = 0.12; size = 3.5 + 1.2*h7;
   vec2 p;
-  if (q < 0.60) {                                   // the painted leaf
+  if (q < 0.58) {                                   // the painted leaf
     float th = (h1*2.0 - 1.0)*FAN_A;
     float seg = (th + FAN_A)/(2.0*FAN_A)*PLEATS;
     float fold = abs(fract(seg) - 0.5)*2.0;         // 0 mid-panel, 1 at a crease
@@ -267,7 +269,7 @@ void fan(uint id_, float q, float h1, float h2, float h3, float h5, float h6, fl
     }
     col *= shade;
     if (r > r1 - 0.012) col = mix(col, uPal[0], 0.18);
-  } else if (q < 0.90) {                            // carved ribs
+  } else if (q < 0.87) {                            // carved ribs
     float i = floor(h1*PLEATS);
     float th = ((i + 0.5)/PLEATS*2.0 - 1.0)*FAN_A;
     float r = mix(0.04, 0.61, h2);
@@ -290,7 +292,7 @@ void fan(uint id_, float q, float h1, float h2, float h3, float h5, float h6, fl
       vec3 bc;
       if (blossom(d, s, a, bc)) col = mix(bc, uPal[0], 0.45);
     }
-  } else if (q < 0.962) {                           // the two thick guard sticks
+  } else if (q < 0.93) {                           // the two thick guard sticks
     float side = h1 < 0.72 ? 1.0 : -1.0;
     float th = side*(FAN_A + 0.028);
     float r = mix(0.02, 1.0, h2);
@@ -300,37 +302,64 @@ void fan(uint id_, float q, float h1, float h2, float h3, float h5, float h6, fl
     float k = floor(r*13.0);
     vec3 bc;
     if (r > 0.30 && blossom(p - polar(th, (k + 0.5)/13.0*R), (9.0 + 6.0*vnoise(vec2(k, 2.0)))*R/540.0, k, bc)) col = mix(bc, uPal[0], 0.4);
-  } else if (q < 0.974) {                           // rivet
+  } else if (q < 0.942) {                           // rivet
     float an = TAU*h3, rr = sqrt(h1);
     p = vec2(cos(an), sin(an))*rr*0.062*R;
     col = mix(uPal[3]*1.5, uPal[3]*0.5, smoothstep(0.2, 1.0, rr));
     if (length(p + vec2(0.012*R)) < 0.014*R) col = uPal[0];
   } else {
-    // Glitter that belongs to the fan. It rests in a little mound on the top edge; a stroke flings it off,
-    // it rains back down to the same spot, and waits there for the next one.
-    float th = (h1 + rnd(id_, 71u) + rnd(id_, 72u) - 1.5)*0.62;        // most of it near the crest
-    float mound = 58.0*exp(-th*th/0.11) + 9.0*vnoise(vec2(th*17.0, 2.0)) + 3.0;
-    vec2 rest = polar(th, R*0.992) + vec2((h5 - 0.5)*5.0, -h2*h2*mound);
-    float near, tip;
-    p = swing(rest, R, near, tip);
-
-    float born = (floor(h8*STROKES) + 0.15 + 0.35*fract(h8*STROKES))/STROKES*STROKE;
-    float age = fract(uPhase*2.0 - born);           // share of the 7.5 seconds since it was thrown
-    float k = clamp(age/(0.40 + 0.22*h3), 0.0, 1.0);
-    float up = k < 0.28 ? 1.0 - pow(1.0 - k/0.28, 2.0) : 1.0 - smoothstep(0.0, 1.0, (k - 0.28)/0.72);
-    float aloft = sin(3.14159*k);
-    float side = rnd(id_, 73u)*2.0 - 1.0;
-    p += vec2(side*(90.0 + 330.0*h6) + sin(k*17.0 + h6*TAU)*16.0, -(80.0 + 520.0*h7*h7))*up;
-
-    col = h6 < 0.35 ? uPal[1] : (h6 < 0.70 ? uPal[0] : (h6 < 0.88 ? vec3(0.98, 0.80, 0.42) : uPal[5]));
-    float glint = pow(max(sin(age*95.0 + h5*TAU), 0.0), 12.0);         // each flake catches the light as it turns
-    size = (2.3 + 2.6*h7*h3)*near*(1.0 - 0.30*up*h5) + 2.0*glint*aloft;
-    light = 0.85 + 0.9*glint*(0.3 + 0.7*aloft);
-    alpha = 0.95; soft = 0.15;
+    // Dust that has settled on the fan. A stroke throws it off, then it is on its own: thrown from where
+    // it lay, slowed by the air, pulled down, and left wherever it comes to rest, on the fan or below it.
+    // Closed form, so it needs no stored state. Fresh dust gathers on the leaf during the long rest.
+    float th = (h1*2.0 - 1.0)*1.36;
+    float reach = sqrt(mix(0.09, 0.99, h2));
+    vec2 home = polar(th, reach*R);
+    float across = clamp(home.x/R, -1.0, 1.0)*0.5 + 0.5;
+    float stroke = h8 < 0.55 ? 0.0 : (h8 < 0.88 ? 1.0 : 2.0);
+    // It leaves as the leaf sweeps away from the viewer, each side and radius in its turn.
+    float go = ((stroke + 0.5)/STROKES + 0.05*rnd(id_, 71u) + 0.055*across + 0.085*reach*reach)*STROKE;
+    float now = fract(uFan)*ROUND, age = now - go;
+    float fresh = 12.0 + 9.0*rnd(id_, 75u);         // when new dust takes this grain's place
+    float there = 1.0, near = 1.0, tip = 0.0;
+    if (age < 0.0 || age > fresh) {
+      p = swing(home, R, now, near, tip);
+      if (age > fresh) there = smoothstep(fresh, fresh + 3.0, age);
+    } else {
+      float n0, t0;
+      vec2 from = swing(home, R, go, n0, t0);
+      vec2 v = vec2(from.x/R*260.0 + (rnd(id_, 72u)*2.0 - 1.0)*330.0,
+                    -(180.0 + 820.0*h7*h7)*(0.45 + 0.55*reach)*(stroke > 1.5 ? 0.6 : 1.0));
+      float c = 1.3 + 0.8*h3;                       // air drag
+      float vt = 90.0 + 130.0*h5;                   // the fastest it can fall
+      float apex = log((vt - v.y)/vt)/c;
+      float top = from.y + vt*apex + (v.y - vt)*(1.0 - exp(-c*apex))/c;
+      float ground = 300.0 + 320.0*(rnd(id_, 73u) + rnd(id_, 76u) - 1.0);   // thickest in the middle, no hard edge
+      float xEnd = from.x + v.x/c;
+      if (h6 < 0.45 && abs(xEnd) < 0.96*R) {        // comes down over the fan, and some of it stays there
+        float k = rnd(id_, 74u);
+        float onFan = -sqrt(R*R - xEnd*xEnd) + k*k*0.35*R;
+        if (onFan > top) ground = onFan;
+      }
+      float lo = apex, hi = apex + 24.0;
+      for (int i = 0; i < 14; i++) {
+        float m = 0.5*(lo + hi);
+        if (from.y + vt*m + (v.y - vt)*(1.0 - exp(-c*m))/c < ground) lo = m; else hi = m;
+      }
+      float t = min(age, hi);
+      float run = (1.0 - exp(-c*t))/c;
+      p = vec2(from.x + v.x*run + sin(t*(2.0 + 2.0*h6) + h5*TAU)*14.0*min(t, 1.0), from.y + vt*t + (v.y - vt)*run);
+      there = 1.0 - smoothstep(fresh - 3.0, fresh, age);
+    }
+    col = mix(uPal[0], vec3(0.80, 0.64, 0.52), 0.35 + 0.65*h6);
+    size = (1.7 + 2.0*h3*h3)*near;
+    light = 0.80 + 0.30*h7;
+    // Barely there while it lies on the leaf; it shows once it is in the air.
+    float aloft = age < 0.0 || age > fresh ? 0.0 : smoothstep(0.0, 0.35, age);
+    alpha = mix(0.20, 0.68, aloft)*there; soft = 0.28;
   }
-  if (q < 0.974) {
+  if (q < 0.942) {
     float near, tip;
-    p = swing(p, R, near, tip);
+    p = swing(p, R, fract(uFan)*ROUND, near, tip);
     size *= near;
     col *= 1.0 - 0.38*tip;                          // tipped away it catches the light, towards you it shades
   }

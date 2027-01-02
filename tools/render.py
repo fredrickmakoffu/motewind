@@ -62,6 +62,7 @@ class Sim:
         painted = round(self.u['ARC2'][11]) if self.u['uStyle'][0] == 2 else 0
         if self.u['uAmount'][0] > 0 or self.u['uBack'][0] > 0 or painted:
             gprog['uScene'].value = float(painted)
+            if 'uFan' in gprog: gprog['uFan'].value = self.u['uFan'][0]
             if painted:
                 gprog['uRef'].value = tuple(self.u['uRef']); gprog['uScatter'].value = self.u['uScatter'][0]
             gprog['uRes'].value = self.size

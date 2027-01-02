@@ -17,9 +17,9 @@ final class DustRenderer {
             "uP", "uW", "uSide", "uCharge",
             "uSim", "uDt", "uFinger", "uFlow", "uSettle",
             "uTilt", "uScatter", "uBreath", "uStyle",
-            "BA", "BC", "BP", "BCOL", "BSH", "ORB", "ARC1", "ARC2", "ORS"};
+            "BA", "BC", "BP", "BCOL", "BSH", "ORB", "ARC1", "ARC2", "ORS", "uFan"};
     private final int[] loc = new int[NAMES.length];
-    private int glowProgram, glowRes, glowPal, glowPhase, glowAmount, glowBack, glowBackAmt, glowScene;
+    private int glowProgram, glowRes, glowPal, glowPhase, glowAmount, glowBack, glowBackAmt, glowScene, glowFan;
     private int hazeLoc, hazeGrainLoc, hazeAmtLoc, glowRef, glowFinger, glowSim, glowSettle, glowTilt, glowScatter, glowFlow;
     private int program, vao, width = 1, height = 1;
     // Two state buffers: one is read while the other is written, then they swap.
@@ -70,6 +70,7 @@ final class DustRenderer {
         hazeGrainLoc = GLES30.glGetUniformLocation(glowProgram, "uHazeGrain");
         hazeAmtLoc = GLES30.glGetUniformLocation(glowProgram, "uHazeAmt");
         glowScene = GLES30.glGetUniformLocation(glowProgram, "uScene");
+        glowFan = GLES30.glGetUniformLocation(glowProgram, "uFan");
         glowRef = GLES30.glGetUniformLocation(glowProgram, "uRef");
         glowFinger = GLES30.glGetUniformLocation(glowProgram, "uFinger");
         glowSim = GLES30.glGetUniformLocation(glowProgram, "uSim");
@@ -175,13 +176,15 @@ final class DustRenderer {
             GLES30.glUniform1f(glowBack, s.back);
             GLES30.glUniform1f(glowBackAmt, s.backAmt);
             GLES30.glUniform1f(hazeLoc, 0f);
-            GLES30.glUniform1f(glowScene, s.backdrop());    // uPhase, set above, moves the fan's shadow
+            GLES30.glUniform1f(glowScene, s.backdrop());
+            GLES30.glUniform1f(glowFan, s.fan);             // moves the fan's shadow
             GLES30.glUniform2fv(glowRef, 1, s.ref, 0);
             GLES30.glUniform1f(glowScatter, s.scatter);
             GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3);
         }
         GLES30.glUseProgram(program);
         GLES30.glUniform1f(loc[0], s.phase);
+        GLES30.glUniform1f(loc[29], s.fan);
         GLES30.glUniform2f(loc[1], width, height);
         GLES30.glUniform2fv(loc[2], 1, s.ref, 0);
         GLES30.glUniform1f(loc[3], s.count);

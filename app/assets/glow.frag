@@ -4,6 +4,7 @@ precision highp float;
 uniform vec2  uRes;
 uniform vec3  uPal[6];
 uniform float uPhase;
+uniform float uFan;       // the folding fan's 30 second round
 uniform float uAmount;
 uniform float uBack;      // desktop backdrops: 0 black, 1 mist, 2 horizon, 3 aurora, 4 glow
 uniform float uBackAmt;
@@ -202,7 +203,7 @@ vec3 fanLight(vec2 frag){
   vec3 col = mix(uPal[3]*0.20, mix(uPal[3], uPal[0], 0.52), exp(-dot(d*vec2(0.62, 0.52), d*vec2(0.62, 0.52))*1.5));
   vec2 s = p - pivot - vec2(14.0, 30.0);
   // The shadow follows the fanning: the same wrist as particles.vert, taken at the middle of the leaf.
-  float t = fract(uPhase*2.0)/0.44 - 0.07;
+  float t = fract(uFan)*30.0/3.3 - 0.07;
   float w = t > 0.0 && t < 1.0 ? sin(6.2831853*3.0*t + 0.35*sin(6.2831853*3.0*t))*smoothstep(0.0, 0.22, t)*(1.0 - smoothstep(0.62, 1.0, t)) : 0.0;
   float a = 0.22*w;
   float near = 2.6/(2.6 + s.y/R*sin(a));

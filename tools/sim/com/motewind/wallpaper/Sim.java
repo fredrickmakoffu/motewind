@@ -39,6 +39,7 @@ public final class Sim {
                 now += dt;
                 s.update(now, dt, Long.parseLong(a[2]), Float.parseFloat(a[3]), a[4].equals("1"));
                 print("uPhase", s.phase);
+                print("uFan", s.fan);
                 print("uRef", s.ref);
                 print("uCount", s.count);
                 print("uGlow", s.glow);

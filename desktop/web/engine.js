@@ -143,7 +143,7 @@ class Scene {
     this.simDt = 0; this.settle = 0; this.simulating = false;
     this.path = new Float32Array(64 * 3); this.pathCount = 0;
     this.prevX = 0; this.prevY = 0; this.speed = 0; this.prevT = 0; this.activeUntil = 0;
-    this.phaseAcc = 0.2; this.width = 2400; this.height = 1080; this.snap = true;
+    this.phaseAcc = 0.2; this.fanAcc = 0.84; this.fan = 0.84; this.width = 2400; this.height = 1080; this.snap = true;
     this.down = false; this.fingerX = 0; this.fingerY = 0; this.downAt = 0; this.allowGather = true;
     this.options = Options.defaults();
     this.pond = new Pond();
@@ -198,6 +198,7 @@ class Scene {
     }
     this.count = Options.DENSITY[o.density]; this.glow = Options.GLOW[o.glow]; this.grain = Options.GRAIN[o.grain];
     this.phaseAcc = (this.phaseAcc + dt * Options.SPEED[o.speed] / 15) % 1; this.phase = this.phaseAcc;
+    this.fanAcc = (this.fanAcc + dt * Options.SPEED[o.speed] / 30) % 1; this.fan = this.fanAcc;
     const e = this.snap ? 1 : 1 - Math.exp(-dt * 1.1);
     this.updateShape(o, wallSeconds, now, e);
     this.updateMotion(now);
@@ -331,11 +332,11 @@ class Renderer {
     this.gl = gl; this.canvas = canvas;
     this.NAMES = ['uPhase', 'uRes', 'uRef', 'uCount', 'uGlow', 'uGrain', 'uPal', 'uP', 'uW', 'uSide', 'uCharge',
       'uSim', 'uDt', 'uFinger', 'uFlow', 'uSettle', 'uTilt', 'uScatter', 'uBreath', 'uStyle',
-      'BA', 'BC', 'BP', 'BCOL', 'BSH', 'ORB', 'ARC1', 'ARC2', 'ORS'];
+      'BA', 'BC', 'BP', 'BCOL', 'BSH', 'ORB', 'ARC1', 'ARC2', 'ORS', 'uFan'];
     this.program = this.link(SHADERS.vert, SHADERS.frag, true);
     this.loc = this.NAMES.map((n) => gl.getUniformLocation(this.program, n));
     this.glow = this.link(SHADERS.glowVert, SHADERS.glowFrag, false);
-    this.gLoc = ['uRes', 'uPal', 'uPhase', 'uAmount', 'uBack', 'uBackAmt', 'uHaze', 'uHazeGrain', 'uHazeAmt', 'uRef', 'uFinger', 'uSim', 'uSettle', 'uTilt', 'uScatter', 'uFlow', 'uScene'].map((n) => gl.getUniformLocation(this.glow, n));
+    this.gLoc = ['uRes', 'uPal', 'uPhase', 'uAmount', 'uBack', 'uBackAmt', 'uHaze', 'uHazeGrain', 'uHazeAmt', 'uRef', 'uFinger', 'uSim', 'uSettle', 'uTilt', 'uScatter', 'uFlow', 'uScene', 'uFan'].map((n) => gl.getUniformLocation(this.glow, n));
     this.vao = gl.createVertexArray();
     this.states = [gl.createBuffer(), gl.createBuffer()];
     this.tf = gl.createTransformFeedback();
@@ -429,13 +430,13 @@ class Renderer {
     if (light > 0 || s.back > 0 || painted) {
       gl.useProgram(this.glow);
       gl.uniform1f(this.gLoc[6], 0);
-      gl.uniform1f(this.gLoc[16], painted); gl.uniform2fv(this.gLoc[9], s.ref); gl.uniform1f(this.gLoc[14], s.scatter);
+      gl.uniform1f(this.gLoc[16], painted); gl.uniform1f(this.gLoc[17], s.fan); gl.uniform2fv(this.gLoc[9], s.ref); gl.uniform1f(this.gLoc[14], s.scatter);
       gl.uniform2f(this.gLoc[0], W, H); gl.uniform3fv(this.gLoc[1], s.palette); gl.uniform1f(this.gLoc[2], s.phase); gl.uniform1f(this.gLoc[3], light);
       gl.uniform1f(this.gLoc[4], s.back); gl.uniform1f(this.gLoc[5], s.backAmt);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
     gl.useProgram(this.program);
-    gl.uniform1f(L[0], s.phase); gl.uniform2f(L[1], W, H); gl.uniform2fv(L[2], s.ref); gl.uniform1f(L[3], s.count);
+    gl.uniform1f(L[0], s.phase); gl.uniform1f(L[29], s.fan); gl.uniform2f(L[1], W, H); gl.uniform2fv(L[2], s.ref); gl.uniform1f(L[3], s.count);
     gl.uniform1f(L[4], s.glow); gl.uniform1f(L[5], s.grain); gl.uniform3fv(L[6], s.palette);
     gl.uniform2fv(L[7], s.points); gl.uniform1fv(L[8], s.widths); gl.uniform1fv(L[9], s.sides); gl.uniform2fv(L[10], s.charge);
     gl.uniform1i(L[11], s.simulating ? 1 : 0); gl.uniform1f(L[12], s.simDt); gl.uniform4fv(L[13], s.finger);
