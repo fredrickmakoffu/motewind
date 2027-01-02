@@ -176,6 +176,7 @@ void baobab(uint id, float q, float h1, float h2, float h3, float h5, float h6, 
 // ARC2[2].w = 2. Angles are measured from straight up, radii as a share of the fan's length.
 const float FAN_A = 1.40;           // half the opening
 const float PLEATS = 24.0;
+const float STROKE = 0.36;          // share of each 7.5 seconds spent fanning: two soft strokes
 const vec3 PEONY[9] = vec3[9](vec3(-0.80, 0.800, 66.0), vec3(-0.99, 0.735, 44.0), vec3(-0.62, 0.875, 36.0),
     vec3(-0.10, 0.815, 58.0), vec3(0.17, 0.865, 52.0), vec3(0.98, 0.815, 34.0), vec3(1.10, 0.715, 34.0),
     vec3(1.20, 0.840, 26.0), vec3(-1.25, 0.700, 22.0));
@@ -202,7 +203,6 @@ bool blossom(vec2 d, float size, float seed, out vec3 col){
 void fan(float q, float h1, float h2, float h3, float h5, float h6, float h7, float h8,
          out vec2 pos, out vec3 col, out float light, out float size, out float alpha, out float soft){
   bool wide = uRef.x > uRef.y;
-  float u = wide ? 1.0 : 1.0;
   float R = wide ? uRef.y*0.70 : uRef.x*0.500;
   vec2 pivot = vec2(uRef.x*0.5, uRef.y*(wide ? 0.80 : 0.64));
   light = 0.80; alpha = 0.97; soft = 0.12; size = 3.5 + 1.2*h7;
@@ -268,7 +268,7 @@ void fan(float q, float h1, float h2, float h3, float h5, float h6, float h7, fl
       vec3 bc;
       if (blossom(d, s, a, bc)) col = mix(bc, uPal[0], 0.45);
     }
-  } else if (q < 0.975) {                           // the two thick guard sticks
+  } else if (q < 0.962) {                           // the two thick guard sticks
     float side = h1 < 0.72 ? 1.0 : -1.0;
     float th = side*(FAN_A + 0.028);
     float r = mix(0.02, 1.0, h2);
@@ -278,18 +278,37 @@ void fan(float q, float h1, float h2, float h3, float h5, float h6, float h7, fl
     float k = floor(r*13.0);
     vec3 bc;
     if (r > 0.30 && blossom(p - polar(th, (k + 0.5)/13.0*R), (9.0 + 6.0*vnoise(vec2(k, 2.0)))*R/540.0, k, bc)) col = mix(bc, uPal[0], 0.4);
-  } else if (q < 0.992) {                           // rivet
+  } else if (q < 0.974) {                           // rivet
     float an = TAU*h3, rr = sqrt(h1);
     p = vec2(cos(an), sin(an))*rr*0.062*R;
     col = mix(uPal[3]*1.5, uPal[3]*0.5, smoothstep(0.2, 1.0, rr));
     if (length(p + vec2(0.012*R)) < 0.014*R) col = uPal[0];
+  } else if (q < 0.990) {                           // what each stroke lifts off the top edge
+    float age = fract(uPhase*2.0 - h2*STROKE);      // in strokes-apart, about 7.5 seconds
+    float k = age/0.60;
+    float th = (h1*2.0 - 1.0)*1.20;
+    float go = 1.0 - (1.0 - min(k, 1.0))*(1.0 - min(k, 1.0));
+    p = polar(th, R*(0.96 + 0.06*h8)) + vec2(sin(th)*0.35, -1.0)*go*(130.0 + 360.0*h5*h5)
+        + vec2(sin(k*5.0 + h8*TAU)*22.0*k, 0.0);
+    col = h6 < 0.45 ? uPal[1] : (h6 < 0.85 ? uPal[0] : uPal[5]);
+    size = h7 > 0.92 ? 7.0 + 3.0*h8 : 2.4 + 3.6*h7*h7*h7;     // mostly specks, a few petals
+    alpha = k < 1.0 ? 0.85*smoothstep(0.0, 0.12, k)*(1.0 - smoothstep(0.35, 1.0, k))*(0.35 + 0.65*h3) : 0.0;
+    soft = 0.35; light = 1.0;
   } else {                                          // a few petals drifting down
     float fall = fract(h2 + uPhase);
     p = vec2((h1 - 0.5)*uRef.x + sin(TAU*(uPhase*2.0 + h8))*30.0, -R*1.5 + fall*R*2.4);
     col = mix(uPal[1], uPal[0], h6);
     size = 3.0 + 3.0*h6*h6; alpha = 0.55*sin(3.14159*fall)*h3; soft = 0.5;
   }
-  pos = pivot + p*u;
+  // The fan itself rocks a few degrees while it strokes, then lies still.
+  if (q < 0.974) {
+    float t = fract(uPhase*2.0)/STROKE;
+    if (t < 1.0) {
+      float a = 0.050*sin(t*2.0*TAU)*sin(3.14159*t);
+      p = vec2(cos(a)*p.x - sin(a)*p.y, sin(a)*p.x + cos(a)*p.y);
+    }
+  }
+  pos = pivot + p;
 }
 
 vec2 bodyAt(int k, float s){
