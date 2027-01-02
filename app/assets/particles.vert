@@ -72,6 +72,108 @@ uniform vec4  ORB[8];               // x, y, radius, colour slot
 uniform float ORS[8];               // cumulative share of the orb grains
 uniform vec4  ARC1[5], ARC2[5];     // orbit lines: centre and radii; rotation, span, start
 
+// ---- The baobab: a real branching tree, grown from the grain's own number ----
+// ARC2[2].w marks the composition. Lengths are in portrait reference pixels, measured from the foot of the trunk.
+const vec2 LIMB_S[7] = vec2[7](vec2(-98,-596), vec2(-76,-626), vec2(-40,-646), vec2(14,-656), vec2(54,-640), vec2(86,-620), vec2(102,-592));
+const vec2 LIMB_C[7] = vec2[7](vec2(-220,-700), vec2(-150,-810), vec2(-44,-850), vec2(0,-880), vec2(120,-836), vec2(206,-772), vec2(266,-682));
+const vec2 LIMB_E[7] = vec2[7](vec2(-420,-850), vec2(-300,-1010), vec2(-136,-1104), vec2(60,-1136), vec2(232,-1074), vec2(362,-962), vec2(438,-812));
+
+vec2 quad(vec2 a, vec2 b, vec2 c, float t){ float m = 1.0 - t; return m*m*a + 2.0*m*t*b + t*t*c; }
+
+// One step out along the tree: replace the branch (a, b, c) with one of its children.
+void sprout(inout vec2 a, inout vec2 b, inout vec2 c, uint key, int child, int count, float reach){
+  float t = 0.30 + 0.70*(float(child) + 0.35 + 0.65*rnd(key, 31u))/float(count);
+  t = min(t, 1.0);
+  vec2 from = quad(a, b, c, t);
+  vec2 along = normalize(mix(b - a, c - b, t));
+  float side = (child & 1) == 0 ? 1.0 : -1.0;
+  float th = atan(along.y, along.x) + side*(0.40 + 0.65*rnd(key, 32u));
+  vec2 dir = normalize(vec2(cos(th), sin(th)) + vec2(0.0, -0.22));
+  float len = reach*(0.65 + 0.70*rnd(key, 33u));
+  vec2 to = from + dir*len;
+  float roof = -1250.0 + to.x*to.x/900.0;            // the flat, wide crown
+  if (to.y < roof) to.y = mix(to.y, roof, 0.85);
+  a = from; b = from + normalize(along + dir)*len*0.52; c = to;
+}
+
+void baobab(uint id, float q, float h1, float h2, float h3, float h5, float h6, float h7, float h8,
+            out vec2 pos, out vec3 col, out float light, out float size, out float alpha, out float soft){
+  bool wide = uRef.x > uRef.y;
+  float u = wide ? 0.58 : 1.0;
+  vec2 foot = vec2(uRef.x*0.5, uRef.y*(wide ? 0.88 : 0.79));
+  vec3 dark = uPal[4], rim = uPal[2];
+  light = 1.0; alpha = 0.97; soft = 0.15;
+  vec2 p;
+  float lean = sin(TAU*uPhase);
+  if (q < 0.34) {                                   // trunk
+    float t = h1;
+    float w = 134.0 + 92.0*exp(-t*10.0) + 15.0*sin(t*5.2 + 0.6) + 14.0*smoothstep(0.80, 1.0, t);
+    float x = h3*2.0 - 1.0;
+    p = vec2(x*w + (h5 - 0.5)*5.0, -t*650.0 - (1.0 - x*x)*34.0*t + (h6 - 0.5)*6.0 + 8.0);
+    float flute = vnoise(vec2((x*w + 14.0*sin(t*7.0 + x*3.0))*0.055, t*4.0));
+    col = mix(dark, uPal[3], smoothstep(0.45, 0.90, flute)*0.55);
+    col = mix(col, rim, smoothstep(0.80, 1.0, abs(x))*(0.35 + 0.65*h8)*smoothstep(0.05, 0.4, t));
+    size = 3.6 + 2.2*h7;
+    if (abs(x) > 0.93) size = 2.6;
+  } else if (q < 0.90) {                            // limbs, branches and twigs
+    int level = q < 0.52 ? 0 : (q < 0.65 ? 1 : (q < 0.76 ? 2 : 3));
+    int k = int(min(h2*7.0, 6.0));
+    vec2 a = LIMB_S[k], b = LIMB_C[k], c = LIMB_E[k];
+    uint key = uint(k + 11);
+    float pick = rnd(id, 41u);
+    if (level > 0) { int i = int(pick*6.0); key = pcg(key*31u + uint(i)); sprout(a, b, c, key, i, 6, 215.0); }
+    if (level > 1) { int i = int(rnd(id, 42u)*5.0); key = pcg(key*37u + uint(i)); sprout(a, b, c, key, i, 5, 118.0); }
+    if (level > 2) { int i = int(rnd(id, 43u)*4.0); key = pcg(key*41u + uint(i)); sprout(a, b, c, key, i, 4, 66.0); }
+    float t = h1;
+    vec2 at = quad(a, b, c, t);
+    vec2 along = normalize(mix(b - a, c - b, t) + 0.001);
+    float w = level == 0 ? mix(46.0, 13.0, pow(t, 0.8)) : (level == 1 ? mix(15.0, 6.0, t) : (level == 2 ? mix(6.5, 3.0, t) : mix(3.0, 1.4, t)));
+    if (k == 0 || k == 6) w *= level == 0 ? 0.82 : 1.0;
+    float x = h3*2.0 - 1.0;
+    p = at + vec2(-along.y, along.x)*x*w;
+    col = mix(dark, rim, level < 2 ? smoothstep(0.62, 1.0, abs(x))*(0.25 + 0.55*h8) : 0.10*h8);
+    size = level == 0 ? 3.6 + 2.0*h7 : (level == 1 ? 3.4 + 1.4*h7 : (level == 2 ? 3.2 : 2.7));
+    if (level == 3 && h7 > 0.74) {                  // seed pods and dry leaves at the tips
+      p = c + vec2(cos(TAU*h5), sin(TAU*h5)*0.7)*sqrt(h6)*17.0;
+      size = 2.6 + 2.2*h8; alpha = 0.85;
+    }
+    p.x += sin(TAU*uPhase + p.x*0.011)*5.0*smoothstep(700.0, 1150.0, -p.y);     // a slow breeze in the crown
+  } else if (q < 0.965) {                           // grass, bushes and far-off trees
+    if (h2 < 0.55) {
+      float x = (h1 - 0.5)*uRef.x/u;
+      float depth = pow(h5, 1.6)*250.0;
+      float tall = (7.0 + 24.0*rnd(uint(int(h1*260.0)), 51u))*(1.0 + depth/300.0);
+      p = vec2(x + h3*h3*tall*0.35*(h6 - 0.5) + lean*h3*3.0, depth + 10.0 - h3*tall);
+      col = dark*0.8; size = 2.8;
+    } else {
+      int n = int(min((h2 - 0.55)/0.45*7.0, 6.0));
+      float where[7] = float[7](-0.44, -0.35, -0.27, 0.25, 0.33, 0.43, 0.48);
+      float big[7]   = float[7](1.30, 0.50, 0.35, 0.45, 1.05, 0.75, 0.35);
+      float s = big[n], x = where[n]*uRef.x/u;
+      bool bush = n == 1 || n == 2 || n == 3 || n == 6;
+      if (!bush && h7 < 0.25) {                     // a forked little trunk
+        float fork = h1 > 0.55 ? (h5 < 0.5 ? -1.0 : 1.0)*(h1 - 0.55)*46.0 : 0.0;
+        p = vec2(x + (fork + (h3 - 0.5)*6.0)*s, -h1*64.0*s + 8.0);
+      } else {                                      // ragged crowns made of a few uneven clumps
+        int c = int(h5*5.0);
+        float cx = (float(c) - 2.0)*(bush ? 11.0 : 22.0) + (rnd(uint(n*7 + c), 61u) - 0.5)*18.0;
+        float cy = (rnd(uint(n*7 + c), 62u) - 0.5)*18.0 + (bush ? -8.0 : -70.0) + abs(float(c) - 2.0)*5.0;
+        float an = TAU*h3, rr = sqrt(h1);
+        p = vec2(x + (cx + cos(an)*rr*20.0)*s, (cy + sin(an)*rr*(bush ? 14.0 : 11.0))*s + 8.0);
+      }
+      col = dark; size = 2.9;
+    }
+  } else {                                          // sparks of warm dust rising
+    float rise = fract(h2 + uPhase*(1.0 + floor(h7*2.0)));
+    p = vec2((h1 - 0.5)*uRef.x/u + sin(TAU*(uPhase + h8))*26.0, 180.0 - rise*1150.0 - h5*160.0);
+    col = mix(uPal[5], uPal[0], h6);
+    float glow = sin(3.14159*rise);
+    size = 2.0 + 2.0*h6*h6; alpha = 0.45*glow*h3*h3; soft = 0.6; light = 1.2;
+  }
+  pos = foot + p*u;
+  size *= max(u, 0.75);
+}
+
 vec2 bodyAt(int k, float s){
   vec4 A = BA[k], C = BC[k], P = BP[k];
   vec2 a = A.xy*uRef, b = A.zw*uRef, c = C.xy*uRef, d = C.zw*uRef;
@@ -156,7 +258,9 @@ void main(){
   pos += lift*(nor*uSide[r]*(k3<0.7?1.0:-1.0)*(50.0+130.0*k3) + tang*(k1-0.5)*110.0 + cloud*(25.0+60.0*h6));
 
   vec3 mCol = vec3(0.0); float mLight = 1.0, mSize = 2.0, mAlpha = 1.0, mSoft = 0.15; bool mAdd = false;
-  if (uStyle == 2) {
+  if (uStyle == 2 && ARC2[2].w > 0.5) {
+    baobab(id, q, h1, h2, h3, h5, h6, h7, h8, pos, mCol, mLight, mSize, mAlpha, mSoft);
+  } else if (uStyle == 2) {
     float obst = ARC2[1].w;                       // a composition can give its orbs a bigger share
     float BODYF = 0.84 - obst, ORBF = 0.05 + obst;
     const float ARCF = 0.03;

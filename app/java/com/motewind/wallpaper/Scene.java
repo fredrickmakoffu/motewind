@@ -148,6 +148,11 @@ final class Scene {
         unlockAt = now;
     }
 
+    /** The baobab stands in front of a sunset, painted by the background shader. */
+    boolean sunset() {
+        return style == 2 && mArc2[11] > 0.5f;
+    }
+
     void breathe(double start) {
         breathStart = start;
     }

@@ -7,6 +7,7 @@ uniform float uPhase;
 uniform float uAmount;
 uniform float uBack;      // desktop backdrops: 0 black, 1 mist, 2 horizon, 3 aurora, 4 glow
 uniform float uBackAmt;
+uniform float uScene;     // 1 = the sunset behind the baobab
 // Haze: soft fields of colour under heavy film grain.
 uniform float uHaze;      // 0 = off, otherwise composition index + 1
 uniform float uHazeGrain; // grain cell, in reference pixels
@@ -154,10 +155,47 @@ vec3 haze(vec2 frag){
   col *= 1.0 - smoothstep(0.0, 1.0, uScatter);
   return max(col, vec3(0.0));
 }
+// The sky, sun and plain behind the baobab. The same foot of the trunk and scale as particles.vert.
+vec3 sunset(vec2 frag){
+  vec2 res = uRes;
+  float sc = max(res.x/uRef.x, res.y/uRef.y);
+  vec2 p = (vec2(frag.x, res.y - frag.y) - res*0.5)/sc + uRef*0.5;
+  bool wide = uRef.x > uRef.y;
+  float u = wide ? 0.58 : 1.0;
+  vec2 foot = vec2(uRef.x*0.5, uRef.y*(wide ? 0.88 : 0.79));
+  vec2 q = (p - foot)/u;                           // portrait pixels around the foot of the trunk
+  float ph = 6.2831853*uPhase;
+
+  float up = -q.y;
+  vec3 col = mix(uPal[2], uPal[3], smoothstep(120.0, 1150.0, up));
+  col = mix(col, uPal[3]*0.22, smoothstep(1000.0, 1900.0, up));
+  col = mix(col, uPal[1], exp(-max(up, 0.0)/270.0)*0.72);
+  col *= 0.93 + 0.14*fbm(vec2(q.x*0.0022 + 0.15*cos(ph), q.y*0.009 + 0.15*sin(ph)));    // thin drifting haze
+
+  vec2 sun = vec2(0.0, -430.0);
+  float R = 420.0;
+  float d = length(q - sun);
+  col += uPal[1]*0.55*exp(-max(d - R, 0.0)/170.0)*(0.95 + 0.05*sin(ph));
+  vec3 disc = mix(uPal[0], uPal[1], smoothstep(-R, R*0.75, q.y - sun.y));
+  col = mix(col, disc, 1.0 - smoothstep(R - 3.0, R + 3.0, d));
+
+  float far = -16.0 - 30.0*pow(vnoise(vec2(q.x*0.018, 3.0)), 2.0) - 26.0*pow(vnoise(vec2(q.x*0.006, 9.0)), 3.0);
+  col = mix(col, uPal[3]*0.55 + uPal[2]*0.15, smoothstep(far - 2.0, far + 2.0, q.y));
+  vec3 land = mix(uPal[2]*0.42, uPal[4]*0.9, smoothstep(0.0, 190.0, q.y));
+  land = mix(land, uPal[4]*0.35, smoothstep(160.0, 520.0, q.y));
+  land *= 0.75 + 0.50*fbm(vec2(q.x*0.012, q.y*0.055));
+  float edge = 3.0*vnoise(vec2(q.x*0.05, 1.0));
+  col = mix(col, land, smoothstep(edge - 2.0, edge + 2.0, q.y));
+  col += uPal[1]*0.20*exp(-pow((q.y + 6.0)/34.0, 2.0))*(1.0 - smoothstep(0.0, 30.0, q.y));
+
+  col += (hash(frag) - 0.5)*0.035;
+  return max(col, vec3(0.0))*(1.0 - smoothstep(0.0, 1.0, uScatter));
+}
 void main(){
   vec2 p = gl_FragCoord.xy/uRes;
   p.y = 1.0 - p.y;
   if (uHaze > 0.5) { o = vec4(haze(gl_FragCoord.xy), 0.0); return; }
+  if (uScene > 0.5) { o = vec4(sunset(gl_FragCoord.xy), 0.0); return; }
   float diag = length(uRes);
   vec2 a = (p - vec2(-0.12, 1.05))*uRes/diag;
   vec2 b = (p - vec2(1.12, 0.05))*uRes/diag;

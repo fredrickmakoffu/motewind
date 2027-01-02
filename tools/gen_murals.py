@@ -1,6 +1,7 @@
 import random, math, pathlib
 def hexc(h): return [int(h[i:i+2],16)/255 for i in (1,3,5)]
 NB = 9
+TREES = {'Baobab'}
 C = []
 def enc(c1, c2=0, seg=0, mode=0): return c1 + 8*c2 + 64*seg + 4096*mode
 def comp(name, pal, bodies, seed, orbR=(22,56), orbs=None, first=0, ob=0.0):
@@ -75,7 +76,9 @@ for t in [0.20,0.32,0.44,0.56,0.68,0.80]:
 meds += [(0.5,0.115,34,0,0.8),(0.16,0.15,26,4,0.5)]
 comp('Maasai', ['#E6E0CC','#D91F1A','#F7801A','#FACC26','#1FA0B8','#1F2966'], mb, 8, orbs=meds, ob=0.13)
 # ---- Baobab at sunset ----
-comp('Baobab', ['#FFD180','#FA730F','#9E5C2E','#6B3D1F','#73991F','#7338A0'], [
+# Only the colours below are used: the tree itself is grown in particles.vert (see TREES) and the sky is in glow.frag.
+# Sun, horizon, sky, deep sky, silhouette, sparks.
+comp('Baobab', ['#FFE9B0','#FF9D2B','#D4560F','#6E230C','#1C0A05','#FFC15A'], [
  ((0.50,1.15),(0.57,0.92),(0.43,0.72),(0.50,0.50), 0, 0,-0.62,430,2,.36),
  ((0.41,0.57),(0.30,0.57),(0.17,0.51),(0.07,0.42), 0, 0,-0.25, 84,3,.09),
  ((0.59,0.57),(0.70,0.57),(0.83,0.51),(0.93,0.42), 0, 0,-0.25, 84,3,.09),
@@ -147,7 +150,8 @@ def encode(c):
     arc1, arc2 = [], []
     for i in range(5):
         arc1 += [rnd.uniform(0.1,0.9), rnd.uniform(0.1,0.9), rnd.uniform(180,340), rnd.uniform(140,320)]
-        arc2 += [rnd.uniform(-1,1), rnd.uniform(3.2,4.5), rnd.uniform(0,6.28), float(c['first']) if i==0 else (c['ob'] if i==1 else 0.0)]
+        tree = 1.0 if c['name'] in TREES else 0.0
+        arc2 += [rnd.uniform(-1,1), rnd.uniform(3.2,4.5), rnd.uniform(0,6.28), float(c['first']) if i==0 else (c['ob'] if i==1 else (tree if i==2 else 0.0))]
     pal = sum([hexc(h) for h in c['pal']], [])
     row = ba+bc+bp+bcol+bsh+orb+ors+arc1+arc2+pal
     assert len(row) == 224, len(row)
